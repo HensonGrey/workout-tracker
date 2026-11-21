@@ -1,4 +1,7 @@
+import { useContext } from 'react';
 import { Text, TextInput, type TextInputProps, View } from 'react-native';
+
+import { ThemePalette } from '@/themes';
 
 type TextFieldProps = Omit<TextInputProps, 'className'> & {
   label: string;
@@ -6,17 +9,20 @@ type TextFieldProps = Omit<TextInputProps, 'className'> & {
 };
 
 export function TextField({ label, error, ...inputProps }: TextFieldProps) {
+  const theme = useContext(ThemePalette);
   return (
     <View className="gap-2">
-      <Text className="text-sm text-text-muted">{label}</Text>
+      <Text className="text-meta font-semibold text-text">{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        className={`min-h-14 rounded-lg border bg-surface px-4 text-[17px] text-text focus:border-2 ${
-          error ? 'border-danger' : 'border-border'
+        placeholderTextColor={theme.muted}
+        selectionColor={theme.accent}
+        className={`min-h-14 rounded-control border-2 bg-surface px-4 py-3 text-body text-text ${
+          error ? 'border-danger' : 'border-outline focus:border-accent'
         }`}
         {...inputProps}
       />
-      {error ? <Text className="text-sm text-danger">{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" className="text-meta text-danger">{error}</Text> : null}
     </View>
   );
 }

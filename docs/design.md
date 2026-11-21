@@ -1,415 +1,145 @@
-## 1. Principles
+# Training log
 
-1. **One exercise at a time.** Today’s inputs come first; history sits below.
-2. **Suggestions never block logging.** Pre-render suggested sets; save only what was actually performed.
-3. **Keep navigation predictable.** Stack screens, labelled actions, no gestures required.
-4. **Make gym use effortless.** Large inputs, visible saved states, primary actions near the bottom.
-5. **Use quiet styling.** Flat surfaces, system fonts, restrained colour, no decorative motion.
+Home reads like the cover of a training notebook. A drawing of three weight plates sits above the program name. Inside, generous margins, strong names and lightly ruled rows make it easy to find a day or review a lift between sets. The single filled action is the next thing the lifter can do.
 
-## 2. Tokens
+## 1. Color and appearance
 
-Nine semantic tokens. Theme values are applied through NativeWind `vars()`; Tailwind colour names map to the same variables in every theme.
-
-Hex values below specify the colours; expose their RGB channels through variables such as `--background` and `--text-muted`.
+Use these hex values in the theme palette. At the root, convert each to space-separated RGB channels with `vars()`. Tailwind utilities read `rgb(var(--token) / <alpha-value>)`. Give native navigation, symbols, fields and status bars the corresponding palette directly.
 
 | Token | Light | Dark | Sage | Sand | Plum |
 |---|---|---|---|---|---|
-| `background` | `#FFFFFF` | `#111827` | `#F7FAF7` | `#FFFBF5` | `#19131F` |
-| `surface` | `#F3F4F6` | `#1F2937` | `#EAF1EB` | `#F4EBDD` | `#292032` |
-| `border` | `#6B7280` | `#9CA3AF` | `#657568` | `#81705D` | `#A394AE` |
-| `text` | `#111827` | `#F9FAFB` | `#17281D` | `#30261B` | `#FAF5FF` |
-| `text-muted` | `#4B5563` | `#D1D5DB` | `#4B6050` | `#655542` | `#D8CCDF` |
-| `accent` | `#1D4ED8` | `#93C5FD` | `#25603B` | `#8A460F` | `#D8B4FE` |
-| `on-accent` | `#FFFFFF` | `#111827` | `#FFFFFF` | `#FFFFFF` | `#19131F` |
-| `danger` | `#B91C1C` | `#FCA5A5` | `#B91C1C` | `#B91C1C` | `#FDA4AF` |
-| `success` | `#166534` | `#86EFAC` | `#166534` | `#166534` | `#86EFAC` |
+| `background` | `#F7F6F0` | `#171B17` | `#EFF3ED` | `#F7F1E5` | `#221C23` |
+| `surface` | `#FFFFFF` | `#222821` | `#FBFDF9` | `#FFFCF6` | `#2D252E` |
+| `tint` | `#E4ECD9` | `#303C2B` | `#D7E7D8` | `#F0DFC2` | `#433345` |
+| `rule` | `#D2D6C9` | `#414B3E` | `#C9D5C8` | `#DAD0BF` | `#504451` |
+| `outline` | `#788171` | `#83917D` | `#708271` | `#88755E` | `#9C899F` |
+| `text` | `#20251F` | `#F4F5EA` | `#1C3025` | `#33291E` | `#FAEFF8` |
+| `muted` | `#555F54` | `#B6BDB0` | `#4E6355` | `#675B4C` | `#CAB9CA` |
+| `accent` | `#28573E` | `#C6E39A` | `#285E48` | `#834622` | `#E6BCE1` |
+| `on-accent` | `#FFFFFF` | `#1A271A` | `#FFFFFF` | `#FFFFFF` | `#312032` |
+| `danger` | `#A43135` | `#FFA5A0` | `#A43135` | `#A43135` | `#FFA5A0` |
 
-**Colour rules**
+- **Background** is the paper across navigation, pages and footers. **Surface** fills inputs and secondary buttons. **Tint** fills the program panel, active marker and pressed row.
+- **Rule** divides related rows. **Outline** defines editable fields. **Text** is ink, **muted** is readable secondary text. Use the same muted ink for placeholders.
+- **Accent** draws the plate illustration, signifies focus, and fills the primary action. Use **on-accent** for its text and symbols. **Danger** accompanies explicit destructive wording or an error message.
+- Text, muted text and accent ink on the three reading surfaces meet 4.5:1 across all five palettes. Input outlines against the page and field meet 3:1. Use active, saved, skipped and selected labels with each state.
 
-- `text`, `text-muted`, `danger`, and `success` appear only on `background` or `surface`.
-- `on-accent` appears only on `accent`.
-- Primary buttons have an `accent` fill and a `border` outline.
-- Links use underlined `text`; colour alone never communicates selection, completion, or errors.
-- Do not reduce text opacity for placeholders or disabled controls.
+**Custom.** Choose a Light or Dark base and one named accent. Use the corresponding swatch below and the base's on-accent ink. For the tint, mix 12% accent with 88% base background in sRGB, rounding each channel to the nearest integer. Keep the base's remaining tokens. The example button and plate drawing should reflect the selection immediately.
 
-Calculated contrast for these pairings: normal text **≥5.47:1**, primary button labels **≥6.70:1**, and control borders against adjacent base surfaces **≥4.03:1**. These exceed AA text and control-boundary requirements.
-
-**Custom theme**
-
-Choose **Light or Dark base**, then one accent from this fixed grid:
-
-| Blue | Indigo | Violet | Orchid | Rose |
-|---|---|---|---|---|
-| `#1D4ED8` | `#4338CA` | `#7E22CE` | `#A21CAF` | `#BE185D` |
-
-| Red | Rust | Ochre | Forest | Teal |
-|---|---|---|---|---|
-| `#B91C1C` | `#9A3412` | `#854D0E` | `#166534` | `#0F766E` |
-
-Custom themes replace `accent` and set `on-accent` to `#FFFFFF`; all other values come from the base. White labels achieve **≥5.47:1** across these swatches. On dark bases, retain the contrasting button outline; do not use these accents as body text.
-
-Swatches have 48 × 48 touch targets, names for accessibility, and a visible check on the selected colour. Default theme: **System**, resolving to Light or Dark. Named themes have fixed appearances.
-
-## 3. Type and spacing scale
-
-System fonts only; support system text scaling without clipping.
-
-| Use | Size / line height | Weight |
+| Swatch | Light base | Dark base |
 |---|---|---|
-| Screen title | 28 / 34 | Bold |
-| Exercise title | 24 / 30 | Bold |
-| Section heading | 18 / 24 | Semibold |
-| Body, buttons, inputs | 17 / 24 | Regular; buttons semibold |
-| Set values, timer | 20 / 26 | Medium, tabular numerals |
-| Notes, metadata | 14 / 20 | Regular |
+| Forest | `#28573E` | `#C6E39A` |
+| Teal | `#166459` | `#91DCC5` |
+| Blue | `#275982` | `#A4D1F4` |
+| Indigo | `#414F87` | `#BDC9FF` |
+| Violet | `#5A4484` | `#D8BDF4` |
+| Plum | `#704368` | `#E6BCE1` |
+| Rose | `#8C405F` | `#FAB6CF` |
+| Brick | `#884337` | `#F5B6A2` |
+| Ochre | `#73531F` | `#E8CA88` |
+| Slate | `#485863` | `#BED3E0` |
 
-- **Spacing:** 4, 8, 12, 16, 24, 32.
-- **Screen gutters:** 16; section gaps: 24; field gaps: 12.
-- **Radius:** 8 for inputs/buttons; 12 for grouped surfaces.
-- **Borders:** 1; focused inputs use 2.
-- **Targets:** 48 minimum; primary buttons and numeric inputs 56 high. Never below 44.
-- Respect top/bottom safe areas. Scroll content clear of sticky actions and the keyboard.
-- Allow rows and labels to grow with text scaling; never truncate exercise names.
+System is the default and follows the phone. Explicit Light, Dark, Sage, Sand and Plum each have a fixed appearance. For native controls, Plum uses dark appearance and Sage and Sand use light appearance.
 
-## 4. Components
+## 2. Type and layout
 
-| Component | Default | Pressed / focused | Disabled / other states |
-|---|---|---|---|
-| Primary button | `accent`, `on-accent`, `border` outline | Add inner `on-accent` outline; preserve fill | `surface`, `text-muted`, `border`; no feedback |
-| Secondary button | `background`, `text`, `border` | `surface` fill | `surface`, `text-muted`; no feedback |
-| Text action | `text`, underlined; 48-high target | `surface` background | `text-muted`, no underline |
-| Destructive action | `danger` label on base surface | `surface` fill and `danger` outline | `text-muted` |
-| List row | Title, optional muted subtitle, labelled trailing action | `surface` fill | Muted subtitle explains unavailability |
-| Text / numeric input | `surface`, `text`, `border`; persistent label | 2px `text` border | Read-only `text-muted`; error adds `danger` border and message |
-| Set row | Number, kg, reps, Done, Remove | Inputs/actions follow rules above | Saved: check + “Saved” in `success`; Edit action |
-| Section header | Semibold `text`, optional action | Action follows text-action rules | No container interaction |
-| Empty state | Short `text` heading, muted explanation, one button | Button rules | No illustration |
-| Confirm dialog | Platform alert with explicit consequence | Platform defaults | Cancel and named destructive action |
-| Timer chip | `surface`, `text`, “Rest” label | Noninteractive | “Rest —” before first save |
-| Theme option | Bordered row or swatch, name | `surface` pressed state | Selected check and “Selected” label |
+Use the system sans serif in scalable native Text. Tight tracking belongs on the large titles. Use tabular numerals for day order, set values and the timer.
 
-Validation never relies on colour alone. Icon-only controls need accessible labels such as “Remove set 3.”
+| Role | NativeWind | Size / line height |
+|---|---|---|
+| Program name or page title | `text-display font-bold tracking-tight text-text` | 38 / 44 |
+| Empty-state or sheet title | `text-heading font-semibold tracking-tight text-text` | 26 / 32 |
+| Day, exercise or section | `text-row font-semibold text-text` | 20 / 26 |
+| Body, input, action | `text-body text-text`, `font-semibold` on actions | 17 / 24 |
+| Status, field label, date, note | `text-meta text-muted`, `font-semibold` on labels | 14 / 20 |
 
-## 5. Screens
+The spacing scale uses 4, 8, 12, 16, 20, 24, 32, 40, 48, 56 and 64 logical pixels. The corresponding Tailwind keys are 1, 2, 3, 4, 5, 6, 8, 10, 12, 14 and 16. Use 20-point page gutters and 32 points between major sections. Center the column up to 640 points wide. Keep fixed heights for artwork only. Rows, labels, inputs and action bars grow with text.
 
-Wireframes show hierarchy, not fixed heights. Each screen uses the native Stack header. Small forms open in a Stack modal using the same components.
+Use a safe-area root `flex-1 bg-background` and scrolling content `w-full max-w-[640px] self-center px-5 pb-6`. Home handles all four safe edges. On stacked screens the native header handles the top edge. Use an opaque paper-colored header, ink-colored back control, minimal back title and no shadow. Put full, wrapping titles in the scrolling content. Name forms use native modal presentation and an explicit close control. Use the platform's normal stack motion.
 
-### 1. Home — `/`
+## 3. Components
 
-```text
-Workout                    Settings
-Programs ›
-
-Strength A                 Active
-Choose a training day
-
-Day A                      Up next
-Squat · Bench · Row         [Start]
-
-Day B
-Deadlift · Press            [Start]
-```
-
-**Hierarchy:** header → Programs entry → active program → ordered day rows.
-
-**Actions**
-
-- **Start:** creates a session and opens its first exercise.
-- With an unfinished session, show **“Day A · In progress” / Resume** above the list. Other Start buttons are unavailable until that session is finished or skipped.
-- **Programs / Settings:** open their respective screens.
-- “Up next” is a text badge plus a thicker border, never colour alone.
-
-**Empty states**
-
-- No programs: “Build your first program.” → **Create program**.
-- Programs exist but none active: “Choose a program to train.” → **Choose program**.
-- Active program has no days: “Add a training day.” → **Edit program**.
-- A day without exercises shows **Add exercises** instead of Start.
-
-**Key classes**
-
-- Page: `flex-1 bg-background px-4`
-- Day row: `rounded-xl border border-border bg-surface p-4 gap-3`
-- Start: `min-h-14 rounded-lg border border-border bg-accent px-6 items-center justify-center`
-
-### 2. Programs — `/programs`
-
-```text
-‹ Back              Programs
-
-Strength A             Active
-Open ›                  More
-
-Travel
-Open ›                  More
-
-                     [+ Program]
-```
-
-**Hierarchy:** header → program list → bottom Create button.
-
-**Actions**
-
-- Row opens Program detail.
-- **More:** Rename, Set active, Delete.
-- Create opens a name field with **Create program**.
-- Set active makes this the sole active program.
-- Delete confirms the program name and loss of its days and workout history.
-
-**Empty:** “No programs yet.” → **Create program**.
-
-**Key classes**
-
-- List row: `min-h-16 border-b border-border py-4`
-- Active label: `text-sm font-semibold text-success`
-- Bottom action area: `border-t border-border bg-background p-4`
-
-### 3. Program detail — `/program/[programId]`
-
-```text
-‹ Programs          Strength A
-
-Active program
-
-1  Day A                    ›
-   Squat · Bench · Row     More
-
-2  Day B                    ›
-   Deadlift · Press        More
-
-                        [+ Day]
-```
-
-**Hierarchy:** header → active status → ordered days → Add day.
-
-**Actions**
-
-- Row opens Day editor.
-- **Add day / Rename:** name form.
-- **More:** Rename, Move up, Move down, Delete. Boundary move actions are disabled.
-- Delete confirms removal from the program; historical sessions remain readable.
-- New days append at the end.
-
-**Empty:** “Add your first training day.” → **Add day**.
-
-**Key classes**
-
-- Day name: `text-lg font-semibold text-text`
-- Exercise summary: `mt-1 text-sm text-text-muted`
-- Day action target: `min-h-12 min-w-12 items-center justify-center`
-
-### 4. Day editor — `/day/[dayId]`
-
-```text
-‹ Strength A               Day A
-
-1  Squat                   More
-   5 × 5
-   Controlled descent
-
-2  Dips                    More
-   4 × 10
-   @90%
-
-                   [+ Exercise]
-```
-
-**Hierarchy:** header → ordered placements with prescription and program note → Add exercise.
-
-**Add/edit form:** Name → matching exercises in this program → Suggested sets → Suggested reps → Program note → Save.
-
-**Actions**
-
-- Name suggestions display both name and prescription: **Squat · 5 × 5**.
-- Choosing a suggestion reuses that exercise identity; the program note belongs to this day’s placement.
-- Accept a positive integer set count and reps text such as `10` or `8-12`.
-- Row opens Edit. More offers Move up, Move down, Remove.
-- Remove confirms removal from this day; existing history remains.
-- Changing name, sets, or rep suggestion selects/creates another identity. The form explains: “This prescription has separate history.”
-- Editing only the program note preserves identity.
-
-**Empty:** “No exercises in this day.” → **Add exercise**.
-
-**Key classes**
-
-- Exercise row: `rounded-xl border border-border bg-surface p-4`
-- Note: `mt-1 text-sm text-text-muted`
-- Form input: `min-h-14 rounded-lg border border-border bg-surface px-4 text-text`
-
-### 5. Session — `/session/[sessionId]`
-
-```text
-‹ Home              Day A     More
-Exercise 2 of 6
-
-Dips
-4 × 10 suggested
-Program note: @90%
-
-Today's sets             Rest 1:24
- #    kg       reps
- 1   [20.0]    [10]    [Saved] [−]
- 2   [20.0]    [10]    [ Done] [−]
- 3   [20.0]    [10]    [ Done] [−]
- 4   [20.0]    [10]    [ Done] [−]
-
-[+ Add set]
-Today's note
-[How did this feel?              ]
-
-─────────────────────────────────
-History · This program
-12 Nov
-20 × 10 · 20 × 10 · 20 × 8
-“Last set was hard.”
-
-  [Previous]               [Next]
-```
-
-**Hierarchy:** header/progress → exercise identity → program note → today’s sets/timer → Add set → session note → history → sticky navigation.
-
-**Actions**
-
-- **Done:** validates and saves that row, displays Saved, resets rest to `0:00`.
-- **Saved/Edit:** allows correction of the recorded row.
-- **Previous / Next:** move within the same session route; no new Stack entry per exercise.
-- On the last exercise, Next becomes **Finish**.
-- Header **More:** Skip exercise, Skip day, Finish workout.
-- Back returns Home with the session still in progress; Resume restores the current exercise.
-- Session note saves automatically.
-
-**Empty states**
-
-- No history: “Your first session with this exercise.”
-- No sets: “No sets logged.” → **Add set**.
-- Skipped exercise: “Exercise skipped.” → **Undo skip**; history remains below.
-
-**Key classes**
-
-- Exercise title: `text-2xl font-bold text-text`
-- Today group: `gap-3`
-- History: `mt-8 border-t border-border pt-6`
-- Footer: `flex-row gap-3 border-t border-border bg-background p-4`
-
-### 6. Settings — `/settings`
-
-```text
-‹ Home              Settings
-
-Appearance
-(✓) System
-( ) Light     ( ) Dark
-( ) Sage      ( ) Sand
-( ) Plum      ( ) Custom
-
-Custom base      Light | Dark
-Accent            ■ ■ ■ ■ ■
-                  ■ ■ ■ ■ ■
-
-Data
-Export data                     ›
-Import data                     ›
-Replaces all programs and history
-```
-
-**Hierarchy:** header → theme choices → custom controls when selected → data actions.
-
-**Actions**
-
-- Theme changes apply immediately and persist.
-- Custom reveals base choice, swatch grid, and a small sample button.
-- **Export:** saves/shares a versioned JSON backup containing all app data.
-- **Import:** select file → validate → show program/session counts → confirm replacement.
-- Invalid import shows a readable error and changes nothing.
-- Confirmation: **“Replace all data?”** with Cancel and **Replace data**. Recommend exporting first.
-
-**Empty:** theme controls always work; export can produce an empty backup. Before a custom choice, default to Light + Blue.
-
-**Key classes**
-
-- Theme row: `min-h-14 flex-row items-center rounded-lg border border-border px-4`
-- Swatch target: `h-12 w-12 items-center justify-center`
-- Data explanation: `text-sm text-text-muted`
-
-## 6. Session screen detail
-
-### Set row
-
-At a 360-wide viewport with 16-unit gutters, use:
-
-| Element | Width | Behaviour |
-|---|---:|---|
-| Set number | 24 | Plain text |
-| Weight | Flexible; approximately 80 | Decimal kg |
-| Reps | Flexible; approximately 64 | Integer |
-| Done/Saved | 88 | Explicit save/edit action |
-| Remove | 44 | Minus icon, accessible label |
-
-Four 4-unit gaps fit the row within 328 units. All controls are 56 high.
-
-Persistent column headings identify **kg** and **reps**. Each input also has an accessible label containing its set number. At larger text sizes or narrower widths, place Done and Remove on a second line beneath the inputs.
-
-- Weight accepts zero and positive decimals; accept comma or dot decimal separators.
-- Reps must be a positive integer.
-- Numeric keyboards match each input. Provide a visible keyboard-dismiss action.
-- Invalid Done attempts show an inline error under that row.
-- Prefilled values remain unsaved until Done is tapped. No placeholder is treated as data.
-
-### Prefill, add, remove
-
-- Initially show exactly the suggested number of rows.
-- Prefill matching row positions from the latest non-skipped session with saved sets for this identity in this program.
-- If that session had fewer sets, leave remaining rows blank.
-- If it had more sets, do not automatically add extra rows.
-- **Add set** appends one unsaved row, copying the preceding row’s values when available.
-- Removing an unsaved row is immediate. Removing a saved row confirms **Delete set**.
-- Renumber remaining rows sequentially. History reflects only saved rows.
-- Persist drafts so navigating away, backgrounding, or resuming does not discard typed values.
-
-### Timer
-
-Keep the count-up timer in the **Today’s sets** heading, aligned right. Keep that heading visible while scrolling through today’s rows; it scrolls away when history takes over.
-
-- Before any saved set: **Rest —**.
-- Saving a new set anywhere in the session resets it to **Rest 0:00**.
-- It continues across exercises, backgrounding, and Resume.
-- Editing or deleting a saved set does not reset it.
-- No target, alarm, countdown, pause, or manual reset.
-- Do not announce every second to screen readers.
-
-### History
-
-Separate history using 32 units of space, a border, and **History · This program**.
-
-Show newest first:
-
-- Session date and training-day name.
-- Actual saved sets as `20 kg × 10`.
-- Explicit **Skipped** marker where applicable.
-- Session note, if present.
-
-Exclude the current session. Initially show the latest three entries; **Show older** expands more. Reusing the same identity on another day shares this history.
-
-### Skip and finish
-
-Keep skip actions in the labelled **More** menu, away from Done and Next.
-
-- **Skip exercise:** confirm with the exercise name. If saved sets exist, explicitly state that skipping will remove those sets. Retain its session note, mark skipped, and advance.
-- **Skip day:** confirm with the day name. Retain already saved sets and notes; mark the session skipped. Untouched exercises are not individually marked skipped.
-- **Undo skip:** restores an exercise for logging; deleted sets are not silently restored.
-- **Finish:** confirms the saved-set count and number of exercises without saved sets. Unperformed exercises become skipped; unsaved suggestions are discarded.
-- Before moving away with edited but unsaved set values, offer **Keep editing** or **Discard unsaved changes**. Unchanged prefilled suggestions do not trigger this warning.
-
-## 7. Open questions
-
-| Ambiguity | Recommendation |
+| Component | Construction and behavior |
 |---|---|
-| How is “Up next” chosen? | First day initially; then the next ordered day after the latest completed or skipped session, wrapping at the end. Starting another day remains allowed. |
-| Can multiple sessions be in progress? | Allow one across the app. Resume it before starting another. Switching the active program does not change that session. |
-| Can an identical exercise occur twice in one day? | Disallow it with the current model: set entries and session notes cannot distinguish two placements of the same identity. Reuse across different days is allowed. |
-| How strict is identity matching? | Trim names, compare case-insensitively, and normalize rep ranges such as `8 – 12` to `8-12`. Notes never affect identity. |
-| What happens when a prescription changes? | Replace the placement’s identity for future sessions. Retain the old identity and its historical records; never relabel past workouts. |
-| Can a program change during training? | Allow program editing, but the running session keeps its starting exercise order, prescriptions, and program notes. |
-| Where do drafts and snapshots live? | Extend persistence to store unsaved row values, the current exercise, and session snapshots. The supplied model does not represent these yet. |
-| What does program deletion remove? | Delete the program and its history after an explicit warning. Block deletion while its session is in progress. Deleting a day or placement preserves historical snapshots. |
-| Does a skipped day advance the rotation? | Yes. It counts as the latest addressed day, while retaining the distinct skipped status. |
+| Program cover | `overflow-hidden rounded-cover bg-tint`. Put the tilted barbell sleeve at the upper right, in accent and cover ink. Give it its own band above the title. Use the smaller drawing beside “Active program” on populated Home. Text area `items-start px-5 pb-6 pt-2`. Hide artwork from accessibility. |
+| Primary action | `min-h-12 max-w-full flex-row items-center justify-center gap-2 rounded-control bg-accent px-4 py-3`. Label `shrink text-center text-body font-semibold text-on-accent`. An optional 18-point symbol reinforces the verb. Pressed state `active:opacity-80`. |
+| Secondary / destructive | Same target. Secondary uses `border border-rule bg-surface` and ink text. Delete uses `bg-transparent text-danger`, separated from Save by space and a rule. Disabled uses surface and muted ink with native disabled state. |
+| Ruled list | Section title with `border-b border-rule pb-3`. Day row `min-h-16 flex-row items-center gap-3 border-b border-rule py-3`. Number `min-w-[32px] text-meta font-semibold tabular-nums text-muted`, name `flex-1 text-row font-semibold text-text`. Attach a trailing control only when it does something. |
+| Status | Active marker `self-start flex-row items-center gap-1 rounded-full bg-tint px-3 py-1`, check and “Active” in accent. A printed “Active program” label serves the same purpose on the cover. Use a check and “Saved” beside recorded sets. |
+| Footer | Use a safe bottom inset and `w-full max-w-[640px] self-center bg-background px-5 py-3`. One full-width action on lists, Previous and Next on sessions. Allow session actions to wrap or stack. |
+| Field | Persistent `text-meta font-semibold text-text` label above `min-h-14 rounded-control border-2 border-outline bg-surface px-4 py-3 text-body text-text focus:border-accent`. Show an example as placeholder. Invalid state uses a danger outline and specific `text-meta text-danger` error below. Announce validation errors. |
+| Empty state | `items-start rounded-cover bg-tint p-5`. One wrapping heading, one sentence when it explains the next step, one action after `mt-6`. Use the illustrated cover on Home. Render empty content after loading resolves. |
+| More and confirmations | Ellipsis in a 48 × 48 target labelled with the item's name. Open a bottom-aligned, scrollable `rounded-cover bg-background p-5` sheet over `bg-black/50`. Show the full item name, `min-h-14 border-t border-rule py-3` action rows, then Cancel. Boundary moves read “Unavailable”. Use a native alert with the affected name, consequence, Cancel and a named destructive action. |
+| Icon and press state | Use SF Symbols on iOS and corresponding Material Symbols on Android. Label every icon-only control, give controls a button role and expose expanded, disabled or selected state as appropriate. Use `active:bg-tint` for pressable list surfaces. |
+
+Cover corners are 20 points and control corners 14. Use 48-point controls wherever the app draws them. Allow full names to wrap. At large type, move actions onto their own line before they squeeze a name or an input. Keep form actions reachable with the keyboard open.
+
+## 4. Home and program management
+
+### Home · `/`
+
+The masthead pairs the three-plate mark and “Training log” with **Programs**. Add **Settings** when its route exists. The main panel changes with the actual state.
+
+| State | Cover and next action |
+|---|---|
+| First launch | Large plate drawing, “Build your first program.”, “Group your training days in one place.” and **Create program**. |
+| Programs exist, none active | “Choose a program to train.” and **Choose program**. Open Programs to select one. |
+| Active program, no days | Small drawing, “Active program”, full program name, “Add your first training day.” and **Edit program**. Open program detail. |
+| Active program with days | Program cover with real day count. Below, “Training days” and the ordered, two-digit day rows. |
+| Session in progress (session step) | Give the in-progress day name, “In progress” and **Resume** priority above the day list. Support one running session across programs. |
+
+When sessions ship, show **Up next** in text on the day following the latest completed or skipped session in the rotation, wrapping to the beginning. Initially suggest the first day. Any day with exercises can **Start** while there is no running session. Start opens its first exercise. For an empty day, show **Add exercises**. Resume opens the existing session. Until those routes and data exist, day names on Home are read-only.
+
+### Programs · `/programs`
+
+Large “Programs” title, then a ruled list. The full-width name target and chevron open the program. Below the name, show the checked Active marker or a separate **Set active** action. Exactly one program can be active at a time. Creation activates the first program when none is active. Let long names use the full row width.
+
+Use the fixed **Create program** footer on populated lists. An empty list presents “No programs yet.” with the action in the panel.
+
+### Program · `/program/[programId]`
+
+Keep **Edit** in the native header. Start content with the active marker when applicable, then the complete program name. “Training days” introduces the ordered rows. Each ellipsis offers Rename, Move up, Move down and Delete. Disable boundary moves. Confirm that deleting a day preserves past workouts. New days append at the end.
+
+**Add day** lives in the footer, or in “Add your first training day.” when empty. A missing program offers **View programs**. Once the day editor exists, make the name open it and give it a chevron. Keep More a separate target.
+
+### Name forms · `/edit-program` and `/edit-day`
+
+Use the same short sheet for creation and renaming. Full title (“New program”, “Edit program”, “New day” or “Rename day”), labelled name field, then **Create program**, **Create day** or **Save changes**. Autofocus new names. The keyboard's Done action submits. Preserve the typed value and show the error under the field if saving fails.
+
+On Edit program, put **Delete program** below a rule. Confirm loss of that program's days, exercises and workout history. Keep the existing block on deleting a program with a workout in progress.
+
+## 5. Day editor · `/day/[dayId]`
+
+Use the program detail layout with the day name as title. Each ruled placement has an ordinal, a wrapping exercise name, the suggestion (for example, “4 × 10”), and the placement's program note in muted metadata. **Add exercise** is the footer action. When empty, put it below “No exercises in this day.” Tap a name to edit. More offers Move up, Move down and Remove. Confirm removal from this day and preservation of history.
+
+The form order is Name, matching suggestions, Suggested sets, Suggested reps, Program note, Save. Use field and modal classes above. Suggestions are `min-h-12 border-b border-rule py-3` pressable rows. Offer seeded library names and existing exercises in this program. Show existing prescriptions as “Squat · 5 × 5”. A new name joins the library. Sets take a positive integer and reps accept text such as `10` or `8-12`.
+
+Exercise identity uses the program, case-insensitive name, suggested sets and reps. An identical prescription on another day of this program shares its history. Reject a duplicate placement on the same day. A changed identity re-points the placement and preserves its former history. Explain the consequence next to the changed prescription. Program notes belong to placements and can differ across days.
+
+## 6. Session · `/session/[sessionId]`
+
+Show one exercise on each page of a single session route. The scroll order is day and progress (“Exercise 2 of 5”), full exercise name, suggested prescription, program note, today's sets, today's note, then history. Use the display style for the lift and muted metadata for its prescription and note. Keep Previous and Next in the safe-area footer. Previous is disabled on the first exercise and **Finish** replaces Next on the last.
+
+**Today's sets.** Align the section heading with the timer using `flex-row flex-wrap items-center justify-between gap-2`. Use a ruled group with column headings Set, kg and Reps. Each row has its number, a decimal weight field, integer rep field, **Save** and **Remove**. Set values use `text-row font-medium tabular-nums`. Keep fields at least 56 points high and actions at least 48. At 360 points, reserve 20-point page gutters and put row actions below the inputs whenever they cannot fit at full size. Large type can stack the fields with individual labels. Each input and icon action has a label including its set number.
+
+- Open with exactly the suggested set count. Prefill matching positions from the most recent non-skipped session with saved sets for this identity. Leave unmatched positions blank. Extras from that session stay in history.
+- Accept nonnegative decimal kg (dot or comma) and positive whole reps. Offer a keyboard-dismiss action. Show validation below the affected row. Prefilled suggestions count only after Save.
+- Save changes the row to a check and **Saved**, a readable weight × reps result, and **Edit**. Allow correction or confirmed removal of a saved set. Remove an unsaved row immediately. Renumber rows in order.
+- **Add set** appends an unsaved row, copying the preceding values when available. With no rows, show “No sets logged.” and Add set. The number actually saved is the record.
+- Edited, unsaved rows live in memory. Before leaving them, offer **Keep editing** and **Discard unsaved changes**. Untouched prefill can be left silently. The separate multiline **Today's note** saves for this exercise and session.
+
+**Rest.** In the heading, use `rounded-full bg-tint px-3 py-1` and `text-meta font-semibold tabular-nums text-text`. Show “Rest —” before the first save. Saving a new set resets the timer to **Rest 0:00**. Count up using elapsed time from the last save timestamp, including time spent in the background or on another exercise. Editing or deleting a saved row leaves that timestamp intact. Read the elapsed value on focus and keep per-second updates silent to screen readers. No target or alarm.
+
+**History.** After `mt-8 border-t border-rule pt-6`, show “History · This program”. List the latest three prior sessions for this identity, newest first. Use date and recorded day name, actual saved sets such as “20 kg × 10”, the session note if present, and the explicit **Skipped** state when applicable. Exclude the current session. **Show older** expands the list. For an empty history use “Your first session with this exercise.”
+
+**Skip and finish.** Put Skip exercise, Skip day and Finish workout in More. Confirm Skip exercise by name, keep already saved sets and notes, record the skip, then advance. Revisiting a skipped exercise shows **Exercise skipped**, **Undo skip** and history. Confirm Skip day by name, retain saved work, mark the session skipped and advance the rotation. Finish confirms the saved-set count and the exercises with no saved sets. Mark unperformed exercises skipped and discard unsaved suggestions. Back returns to Home with the session available to resume.
+
+## 7. Settings · `/settings`
+
+Use a wrapping “Settings” title and two ruled sections. **Appearance** lists System, Light, Dark, Sage, Sand, Plum and Custom. Options use `min-h-14 flex-row items-center gap-3 border-b border-rule py-3` with a palette sample, full name and a check on the selected row. Expose selected state and apply changes immediately. Persist the choice in `expo-sqlite/kv-store`.
+
+Custom reveals Light and Dark base controls, ten named swatches and a sample action. Default to Light + Forest. Swatches use 48-point targets in a wrapping grid, five across when space allows. Add a visible check with contrasting ink and announce each name and selected state.
+
+**Data** has separate **Export data** and **Import data** rows. Export shares one JSON file with `schemaVersion` and every database table, including the exercise library. An empty database can be exported. Theme preferences belong to the device and stay out of the backup.
+
+For import, choose a file, validate its schema and references, then show program and session counts. Explain replacement of all local workout data and offer the chance to export first. Ask **Replace all data?** with Cancel and **Replace data**. Replace in one transaction. An invalid file shows a readable error and leaves existing records intact.

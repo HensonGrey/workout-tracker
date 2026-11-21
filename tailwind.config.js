@@ -1,7 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-
-// Each colour reads a CSS variable set from src/themes.ts, so switching theme only swaps the variables.
-const themeColor = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+const color = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 module.exports = {
   content: ['./src/**/*.{js,jsx,ts,tsx}'],
@@ -9,16 +7,29 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        background: themeColor('background'),
-        surface: themeColor('surface'),
-        border: themeColor('border'),
-        text: themeColor('text'),
-        'text-muted': themeColor('text-muted'),
-        accent: themeColor('accent'),
-        'on-accent': themeColor('on-accent'),
-        danger: themeColor('danger'),
-        success: themeColor('success'),
+        background: color('background'),
+        surface: color('surface'),
+        tint: color('tint'),
+        rule: color('rule'),
+        outline: color('outline'),
+        text: color('text'),
+        muted: color('muted'),
+        accent: color('accent'),
+        'on-accent': color('on-accent'),
+        danger: color('danger'),
       },
+      spacing: {
+        1: '4px', 2: '8px', 3: '12px', 4: '16px', 5: '20px',
+        6: '24px', 8: '32px', 10: '40px', 12: '48px', 14: '56px', 16: '64px',
+      },
+      fontSize: {
+        display: ['38px', '44px'],
+        heading: ['26px', '32px'],
+        row: ['20px', '26px'],
+        body: ['17px', '24px'],
+        meta: ['14px', '20px'],
+      },
+      borderRadius: { cover: '20px', control: '14px' },
     },
   },
   plugins: [],

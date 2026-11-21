@@ -1,31 +1,29 @@
 # Workout tracker: implementation plan and status
 
-A client-only Expo SDK 58 app (expo-router, React 19.3, RN 0.88, NativeWind 4 / Tailwind 3): programs → training days → exercises, history in a local SQLite DB, JSON import/export, a rest timer, selectable themes, and tests that pin the data logic so later additions can't silently break it. The visual design is GPT-6 Astra's, in [design.md](design.md).
+A client-only Expo SDK 58 app (expo-router, React 19.3, RN 0.88, NativeWind 4 / Tailwind 3): programs → training days → exercises, history in a local SQLite DB, JSON import/export, a rest timer, selectable themes, and tests that pin the data logic so later additions can't silently break it. The visual design is GPT-6.2 Astra's training-log redesign, in [design.md](design.md); it replaced GPT-6 Astra's first spec after the owner saw that one on a phone.
 
-## Status (17-11-2026)
+## Status (21-11-2026)
 
 | Step | State |
 |---|---|
 | 0. Baseline (NativeWind, ESLint) | Done, committed |
-| 1. Design from Astra | Done, committed (`docs/design.md`) |
+| 1. Design from Astra | Done, committed; replaced by 5b |
 | 2. Test harness | Done, committed |
 | 3. Schema + migration | Done, committed |
-| 4. Programs + active program | **Committed, not verified on a device** |
-| 4b. Exercise library (migration v2, 87 seeded names) | **Committed, not verified on a device** |
-| 5. Training days | Next |
-| 6–13 | Not started |
+| 4. Programs + active program | Done, committed; runs on a phone |
+| 4b. Exercise library (migration v2, 87 seeded names) | Done, committed |
+| 5. Training days | Done, committed |
+| 5b. Redesign by GPT-6.2 Astra (`docs/design.md` rewritten, all screens restyled) | Done, committed; owner approved it on a phone |
+| 6. Exercises on a day | Next |
+| 7–13 | Not started |
 
-Lint, typecheck and all 23 tests pass at the last commit. **Nothing after step 3 has been seen running on a phone.** The JS bundle compiles (`npx expo export --platform android` bundles all modules; it only failed at the Hermes bytecode step, on a Temp-folder permission error that dev mode doesn't hit).
+Lint, typecheck and all 39 tests pass at the last commit. The owner ran the app in Expo Go on 21-11-2026.
 
-### Why it hasn't run on a device yet
+### Running it
 
-On the work PC, Expo Go spins or crashes after scanning the QR code. Most likely cause: the Wi-Fi profile there is **Public** and there is no firewall rule letting Node accept inbound connections, so the phone never reaches Metro on port 8081. Tunnel mode needs an Expo account. On a home network set to Private (or with Node allowed through the firewall) a plain `npx expo start` should work. Alternatives that avoid the network: an Android phone over USB (`adb` from Platform-Tools in `%LOCALAPPDATA%\Android\Sdk\platform-tools`, then `npx expo start --localhost` and press `a`), or an Android emulator.
-
-### First thing to do at home
-
-1. `npm install`, then `npx expo start` and open the app in Expo Go (it must support SDK 58).
-2. If Expo Go on that phone ever ran an earlier build of this app, clear Expo Go's data first: early step 3 builds created `workout.db` with snake_case columns that the current schema doesn't match.
-3. Run the step 4 manual check below. If it crashes, the most likely suspects are the NativeWind theme variables in `src/app/_layout.tsx` (docs don't confirm navigator screens inherit `vars()`) or the database opening.
+- `npx expo start`, then open it in Expo Go (SDK 58). On a network set to **Public**, Windows blocks the phone from reaching Metro on port 8081: set the network to Private or allow Node through the firewall.
+- After changing `tailwind.config.js`, restart with `npx expo start -c`; otherwise the new classes don't apply.
+- A fresh clone needs `expo-env.d.ts` (gitignored; `npx expo start` writes it) before `npx tsc --noEmit` passes.
 
 ## Requirements (the owner's choices; these win)
 
@@ -55,7 +53,7 @@ On the work PC, Expo Go spins or crashes after scanning the QR code. Most likely
 - **First program created while none is active becomes active.**
 - **Exercise library:** `exercise_library` table seeded by migration v2. Step 6 suggests names from it; any new name typed is added to it. Included in export.
 - **Rest timer:** starts at 0:00 when a set is saved, resets on the next saved set, computed from a start timestamp so backgrounding doesn't break it. No target or alarm.
-- **Themes:** System / Light / Dark, Astra's Sage / Sand / Plum, and custom = light or dark base + one accent from a 10-swatch grid. Stored in `expo-sqlite/kv-store`, not exported. Light and dark tokens already exist (`src/themes.ts`, pulled forward from step 10).
+- **Themes:** System / Light / Dark, Astra's Sage / Sand / Plum, and custom = light or dark base + one accent from a 10-swatch grid. Stored in `expo-sqlite/kv-store`, not exported. The light, dark, Sage, Sand and Plum palettes already exist in `src/themes.ts` (from the redesign); step 10 adds the picker and the custom accent.
 - **Export:** one JSON file with a `schemaVersion` and every table. **Import replaces all data** in one transaction after a confirm dialog. No merge.
 - **Naming:** camelCase columns (rows map straight onto `src/db/entities.ts` types), snake_case table names, `WorkoutSessionStatus` is a string enum.
 
@@ -79,9 +77,9 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 ## Code layout
 
 - `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts` done; `training-days.ts`, `exercises.ts`, `workout-sessions.ts`, `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
-- `src/app/`: `_layout.tsx` (theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `edit-program.tsx` (modal). To come: `program/[programId].tsx`, `day/[dayId].tsx`, `session/[sessionId].tsx`, `settings.tsx`.
-- `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`. `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader).
-- `src/themes.ts` + `tailwind.config.js`: semantic colours (`bg-background`, `text-text-muted`, `bg-accent`…) read CSS variables set with NativeWind `vars()`.
+- `src/app/`: `_layout.tsx` (theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `edit-program.tsx` and `edit-day.tsx` (modals). To come: `day/[dayId].tsx`, `session/[sessionId].tsx`, `settings.tsx`.
+- `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`, `more-menu.tsx` (bottom-sheet menu), `icon.tsx` (SF / Material symbols), `log-list.tsx` (ruled day rows, footer), `name-form.tsx` (modal form shell), `program-cover.tsx` (Home cover with the plate drawing). `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader).
+- `src/themes.ts` + `tailwind.config.js`: semantic colours (`bg-background`, `bg-tint`, `border-rule`, `text-muted`, `bg-accent`…) read CSS variables set with NativeWind `vars()`; the `ThemePalette` context gives native props (symbols, header) the same hex values. Spacing keys are pinned to px because NativeWind's rem is 14 px.
 - **Tests** in `__tests__/`, run against real SQLite through Node's built-in `node:sqlite` (`test-utils/open-test-database.ts`). No SQL mocks.
 
 ## How steps are run

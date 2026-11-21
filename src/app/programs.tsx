@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
+import { Icon } from '@/components/icon';
+import { ActiveLabel, AddFooter } from '@/components/log-list';
 import { listPrograms, setActiveProgram } from '@/db/programs';
 import { useFocusedData } from '@/hooks/use-focused-data';
 
@@ -27,45 +29,44 @@ export default function ProgramsScreen() {
   }
 
   return (
-    <SafeAreaView edges={['bottom']} className="flex-1 bg-background">
+    <SafeAreaView edges={['bottom', 'left', 'right']} className="flex-1 bg-background">
       <Stack.Screen options={{ title: 'Programs' }} />
-
       <FlatList
         data={programs ?? []}
         keyExtractor={(program) => String(program.id)}
-        contentContainerClassName="px-4"
-        ListEmptyComponent={
-          programs ? (
-            <EmptyState
-              title="No programs yet."
-              actionLabel="Create program"
-              onAction={() => router.push('/edit-program')}
-            />
-          ) : undefined
+        contentContainerClassName="w-full max-w-[640px] self-center px-5 pb-6"
+        ListHeaderComponent={
+          <Text accessibilityRole="header" className="pb-6 pt-2 text-display font-bold tracking-tight text-text">
+            Programs
+          </Text>
         }
+        ListEmptyComponent={programs ? (
+          <EmptyState
+            title="No programs yet."
+            message="Create a program, then add your training days."
+            actionLabel="Create program"
+            icon="add"
+            onAction={() => router.push('/edit-program')}
+          />
+        ) : undefined}
         renderItem={({ item: program }) => (
-          <View className="min-h-16 flex-row items-center gap-3 border-b border-border py-3">
+          <View className="items-start gap-1 border-t border-rule pb-4 pt-2">
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={program.name}
               accessibilityHint="Opens the program and its training days"
               onPress={() => openProgram(program.id)}
-              className="min-h-12 flex-1 justify-center rounded-lg px-1 active:bg-surface">
-              <Text className="text-[17px] text-text">{program.name}</Text>
+              className="min-h-12 w-full flex-row items-center gap-3 rounded-control py-2 active:bg-tint">
+              <Text className="flex-1 text-row font-semibold text-text">{program.name}</Text>
+              <Icon name="chevron" color="muted" size={18} />
             </Pressable>
-            {program.isActive ? (
-              <Text className="text-sm font-semibold text-success">Active</Text>
-            ) : (
+            {program.isActive ? <ActiveLabel /> : (
               <Button label="Set active" variant="secondary" onPress={() => activateProgram(program.id)} />
             )}
           </View>
         )}
       />
-
-      {programs?.length ? (
-        <View className="border-t border-border bg-background p-4">
-          <Button label="+ Program" onPress={() => router.push('/edit-program')} />
-        </View>
-      ) : null}
+      {programs?.length ? <AddFooter label="Create program" onPress={() => router.push('/edit-program')} /> : null}
     </SafeAreaView>
   );
 }

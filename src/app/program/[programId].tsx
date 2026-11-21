@@ -1,11 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { Alert, FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
+import { IconButton } from '@/components/icon';
+import { ActiveLabel, AddFooter, DayRow } from '@/components/log-list';
 import { MoreMenu } from '@/components/more-menu';
 import type { TrainingDay } from '@/db/entities';
 import { getProgram } from '@/db/programs';
@@ -78,46 +79,49 @@ export default function ProgramDetailScreen() {
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} className="flex-1 bg-background">
-      <Stack.Screen
-        options={{
-          title: program?.name ?? 'Program',
-          headerRight: program ? () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: updatingDays }}
-              disabled={updatingDays}
-              onPress={editProgram}
-              className="min-h-12 min-w-12 items-center justify-center rounded-lg px-2 active:bg-surface">
-              <Text className={updatingDays ? 'text-[17px] text-text-muted' : 'text-[17px] text-text underline'}>
-                Edit
-              </Text>
-            </Pressable>
-          ) : undefined,
-        }}
-      />
-
+      <Stack.Screen options={{
+        title: 'Program',
+        headerRight: program ? () => (
+          <IconButton label="Edit program" name="edit" disabled={updatingDays} onPress={editProgram} />
+        ) : undefined,
+      }} />
       <FlatList
         data={days}
         keyExtractor={(day) => String(day.id)}
-        contentContainerClassName="px-4"
-        ListHeaderComponent={program?.isActive ? (
-          <Text className="pt-4 text-sm font-semibold text-success">Active program</Text>
+        contentContainerClassName="w-full max-w-[640px] self-center px-5 pb-6"
+        ListHeaderComponent={program ? (
+          <View className="items-start pt-2">
+            {program.isActive ? <ActiveLabel /> : null}
+            <Text accessibilityRole="header" className="mb-6 mt-2 text-display font-bold tracking-tight text-text">
+              {program.name}
+            </Text>
+            {days.length ? (
+              <View className="w-full border-b border-rule pb-3">
+                <Text accessibilityRole="header" className="text-row font-semibold text-text">Training days</Text>
+              </View>
+            ) : null}
+          </View>
         ) : undefined}
         ListEmptyComponent={data === null ? (
           <EmptyState
             title="Program not found."
             actionLabel="View programs"
+            icon="arrow"
             onAction={() => router.dismissTo('/programs')}
           />
         ) : data ? (
-          <EmptyState title="Add your first training day." actionLabel="Add day" onAction={addDay} />
+          <EmptyState
+            title="Add your first training day."
+            message="Give each day in your rotation a name."
+            actionLabel="Add day"
+            icon="add"
+            onAction={addDay}
+          />
         ) : undefined}
         renderItem={({ item: day, index }) => (
-          <View className="min-h-16 flex-row items-center gap-3 border-b border-border py-3">
-            <Text className="text-sm tabular-nums text-text-muted">{index + 1}</Text>
-            <Text className="flex-1 text-lg font-semibold text-text">{day.name}</Text>
+          <DayRow name={day.name} index={index}>
             <MoreMenu
-              accessibilityLabel={`More actions for ${day.name}`}
+              title={day.name}
               disabled={updatingDays}
               actions={[
                 { label: 'Rename', onPress: () => editDay({ trainingDayId: String(day.id) }) },
@@ -126,15 +130,10 @@ export default function ProgramDetailScreen() {
                 { label: 'Delete', destructive: true, onPress: () => confirmDeleteDay(day) },
               ]}
             />
-          </View>
+          </DayRow>
         )}
       />
-
-      {days.length ? (
-        <View className="border-t border-border bg-background p-4">
-          <Button label="+ Day" disabled={updatingDays} onPress={addDay} />
-        </View>
-      ) : null}
+      {days.length ? <AddFooter label="Add day" disabled={updatingDays} onPress={addDay} /> : null}
     </SafeAreaView>
   );
 }

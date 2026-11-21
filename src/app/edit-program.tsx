@@ -1,9 +1,10 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView } from 'react-native';
+import { Alert, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { NameForm } from '@/components/name-form';
 import { TextField } from '@/components/text-field';
 import { createProgram, deleteProgram, getProgram, renameProgram } from '@/db/programs';
 
@@ -55,14 +56,10 @@ export default function EditProgramScreen() {
   }
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-6 px-4 py-6"
-      keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: programId === null ? 'New program' : 'Edit program' }} />
-
+    <NameForm title={programId === null ? 'New program' : 'Edit program'}>
       <TextField
-        label="Name"
+        label="Program name"
+        placeholder="e.g. Strength"
         value={name}
         onChangeText={(text) => {
           setName(text);
@@ -73,11 +70,12 @@ export default function EditProgramScreen() {
         returnKeyType="done"
         onSubmitEditing={saveProgram}
       />
-      <Button label={programId === null ? 'Create program' : 'Save'} onPress={saveProgram} />
-
+      <Button label={programId === null ? 'Create program' : 'Save changes'} onPress={saveProgram} />
       {programId !== null ? (
-        <Button label="Delete program" variant="destructive" onPress={confirmDeleteProgram} />
+        <View className="mt-3 items-start border-t border-rule pt-3">
+          <Button label="Delete program" variant="destructive" onPress={confirmDeleteProgram} />
+        </View>
       ) : null}
-    </ScrollView>
+    </NameForm>
   );
 }

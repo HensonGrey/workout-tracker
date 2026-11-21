@@ -1,10 +1,10 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text } from 'react-native';
 
 import { Button } from '@/components/button';
+import { NameForm } from '@/components/name-form';
 import { TextField } from '@/components/text-field';
 import { createTrainingDay, getTrainingDay, renameTrainingDay } from '@/db/training-days';
 import { useFocusedData } from '@/hooks/use-focused-data';
@@ -53,33 +53,28 @@ export default function EditDayScreen() {
   }
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} className="flex-1 bg-background">
-      <Stack.Screen options={{ title: isRename ? 'Rename day' : 'New day' }} />
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="gap-6 px-4 py-6"
-        keyboardShouldPersistTaps="handled">
-        {canSave ? (
-          <>
-            <TextField
-              label="Name"
-              value={dayName}
-              onChangeText={(text) => {
-                setName(text);
-                setError(null);
-              }}
-              error={error}
-              autoFocus={!isRename}
-              editable={!saving}
-              returnKeyType="done"
-              onSubmitEditing={saveDay}
-            />
-            <Button label={isRename ? 'Save' : 'Create day'} disabled={saving} onPress={saveDay} />
-          </>
-        ) : isRename && day === undefined ? null : (
-          <Text className="text-[17px] text-text">{isRename ? 'Training day not found.' : 'Program not found.'}</Text>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <NameForm title={isRename ? 'Rename day' : 'New day'}>
+      {canSave ? (
+        <>
+          <TextField
+            label="Day name"
+            placeholder="e.g. Lower body"
+            value={dayName}
+            onChangeText={(text) => {
+              setName(text);
+              setError(null);
+            }}
+            error={error}
+            autoFocus={!isRename}
+            editable={!saving}
+            returnKeyType="done"
+            onSubmitEditing={saveDay}
+          />
+          <Button label={isRename ? 'Save changes' : 'Create day'} disabled={saving} onPress={saveDay} />
+        </>
+      ) : isRename && day === undefined ? null : (
+        <Text className="text-body text-text">{isRename ? 'Training day not found.' : 'Program not found.'}</Text>
+      )}
+    </NameForm>
   );
 }
