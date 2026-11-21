@@ -45,7 +45,7 @@ export default function EditProgramScreen() {
         onPress: async () => {
           try {
             await deleteProgram(db, programId);
-            router.back();
+            router.dismissTo('/programs');
           } catch (deleteError) {
             Alert.alert('Could not delete the program', (deleteError as Error).message);
           }

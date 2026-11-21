@@ -23,7 +23,7 @@ export default function ProgramsScreen() {
   }
 
   function openProgram(programId: number) {
-    router.push({ pathname: '/edit-program', params: { programId: String(programId) } });
+    router.push({ pathname: '/program/[programId]', params: { programId: String(programId) } });
   }
 
   return (
@@ -47,7 +47,7 @@ export default function ProgramsScreen() {
           <View className="min-h-16 flex-row items-center gap-3 border-b border-border py-3">
             <Pressable
               accessibilityRole="button"
-              accessibilityHint="Opens the program to rename or delete it"
+              accessibilityHint="Opens the program and its training days"
               onPress={() => openProgram(program.id)}
               className="min-h-12 flex-1 justify-center rounded-lg px-1 active:bg-surface">
               <Text className="text-[17px] text-text">{program.name}</Text>

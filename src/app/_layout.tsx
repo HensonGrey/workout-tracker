@@ -35,6 +35,7 @@ export default function RootLayout() {
           {/* iOS 26 headers are transparent by default; these screens want a solid one. */}
           <Stack screenOptions={{ headerTransparent: false }}>
             <Stack.Screen name="edit-program" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="edit-day" options={{ presentation: 'modal' }} />
           </Stack>
         </SQLiteProvider>
       </View>
