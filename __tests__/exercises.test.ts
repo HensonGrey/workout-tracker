@@ -505,6 +505,24 @@ describe('exercise suggestions', () => {
     expect(suggestions.libraryNames).toEqual(firstEight);
   });
 
+  it("leaves out the given day's exercises before the limit", async () => {
+    const db = await openMigratedDatabase();
+    const { programId, dayIds: [dayA, dayB] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
+    for (const name of ['Bench Press', 'Floor Press', 'Incline Press', 'Leg Press', 'Machine Press', 'Overhead Press', 'Pin Press', 'Push Press']) {
+      await addExerciseToDay(db, dayA, input(name, 3, '8'));
+    }
+    await addExerciseToDay(db, dayB, input('Bench Press', 3, '8'));
+    await addExerciseToDay(db, dayB, input('Bench Press', 4, '10'));
+    await addExerciseToDay(db, dayB, input('Spoto Press', 5, '5'));
+
+    const suggestions = await getExerciseSuggestions(db, programId, 'press', dayA);
+
+    expect(suggestions.programExercises.map(({ name, sets, reps }) => `${name} ${sets} × ${reps}`)).toEqual([
+      'Bench Press 4 × 10',
+      'Spoto Press 5 × 5',
+    ]);
+  });
+
   it('matches % and _ in the query literally', async () => {
     const db = await openMigratedDatabase();
     const { programId, dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
@@ -519,30 +537,13 @@ describe('exercise suggestions', () => {
     expect(underscore).toEqual({ programExercises: [], libraryNames: [] });
   });
 
-  it("suggests the program's exercises and no library names for an empty query", async () => {
+  it('suggests nothing until a name is typed', async () => {
     const db = await openMigratedDatabase();
-    const strength = await createProgramWithDays(db, 'Strength', ['Day A']);
-    const travel = await createProgramWithDays(db, 'Travel', ['Hotel gym']);
-    const names = ['Squat', 'Bench Press', 'Deadlift', 'Overhead Press', 'Barbell Row', 'Dips', 'Pull-Up', 'Lunge', 'Curl'];
-    for (const name of names) {
-      await addExerciseToDay(db, strength.dayIds[0], input(name, 3, '8'));
-    }
-    await addExerciseToDay(db, travel.dayIds[0], input('Push-Up', 3, '20'));
+    const { programId, dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+    await addExerciseToDay(db, dayId, input('Squat', 3, '8'));
+    const none = { programExercises: [], libraryNames: [] };
 
-    const empty = await getExerciseSuggestions(db, strength.programId, '');
-    const blank = await getExerciseSuggestions(db, strength.programId, '   ');
-
-    expect(empty.programExercises.map((exercise) => exercise.name)).toEqual([
-      'Barbell Row',
-      'Bench Press',
-      'Curl',
-      'Deadlift',
-      'Dips',
-      'Lunge',
-      'Overhead Press',
-      'Pull-Up',
-    ]);
-    expect(empty.libraryNames).toEqual([]);
-    expect(blank).toEqual(empty);
+    expect(await getExerciseSuggestions(db, programId, '')).toEqual(none);
+    expect(await getExerciseSuggestions(db, programId, '   ')).toEqual(none);
   });
 });

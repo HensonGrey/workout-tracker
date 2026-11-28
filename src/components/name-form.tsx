@@ -8,7 +8,6 @@ import { IconButton } from '@/components/icon';
 
 export function NameForm({ title, children }: { title: string; children: ReactNode }) {
   const router = useRouter();
-  const headerHeight = useHeaderHeight();
 
   function close() {
     if (router.canGoBack()) router.back();
@@ -22,11 +21,7 @@ export function NameForm({ title, children }: { title: string; children: ReactNo
         headerBackVisible: false,
         headerRight: () => <IconButton name="close" label="Close form" onPress={close} />,
       }} />
-      {/* Edge-to-edge Android doesn't resize for the keyboard; on iOS the scroll view insets itself. */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'android' ? 'padding' : undefined}
-        keyboardVerticalOffset={headerHeight}
-        className="flex-1">
+      <FormKeyboardView>
         <ScrollView
           className="flex-1"
           contentContainerClassName="w-full max-w-[640px] gap-5 self-center px-5 pb-8 pt-2"
@@ -37,7 +32,20 @@ export function NameForm({ title, children }: { title: string; children: ReactNo
           </Text>
           {children}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </FormKeyboardView>
     </SafeAreaView>
+  );
+}
+
+export function FormKeyboardView({ children }: { children: ReactNode }) {
+  const headerHeight = useHeaderHeight();
+  // Edge-to-edge Android needs keyboard padding while iOS adjusts the scroll insets.
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'android' ? 'padding' : undefined}
+      keyboardVerticalOffset={headerHeight}
+      className="flex-1">
+      {children}
+    </KeyboardAvoidingView>
   );
 }

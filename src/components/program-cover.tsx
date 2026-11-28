@@ -1,4 +1,4 @@
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { type IconName } from '@/components/icon';
@@ -38,13 +38,14 @@ function PlateArt({ compact = false }: { compact?: boolean }) {
 
 type ProgramCoverProps = {
   active?: boolean;
+  onOpen?: () => void;
   title: string;
   detail: string;
   action?: { label: string; icon: IconName; onPress: () => void };
 };
 
-export function ProgramCover({ active, title, detail, action }: ProgramCoverProps) {
-  return (
+export function ProgramCover({ active, title, detail, action, onOpen }: ProgramCoverProps) {
+  const content = (
     <View className="overflow-hidden rounded-cover bg-tint">
       {active ? (
         <View className="flex-row flex-wrap items-center justify-between gap-1 pl-5">
@@ -59,4 +60,14 @@ export function ProgramCover({ active, title, detail, action }: ProgramCoverProp
       </View>
     </View>
   );
+  return onOpen ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Active program, ${title}, ${detail}`}
+      accessibilityHint="Opens program details"
+      onPress={onOpen}
+      className="rounded-cover active:opacity-80">
+      {content}
+    </Pressable>
+  ) : content;
 }

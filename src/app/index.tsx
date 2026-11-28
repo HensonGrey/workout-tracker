@@ -1,13 +1,15 @@
 import { useRouter } from 'expo-router';
-import type { SQLiteDatabase } from 'expo-sqlite';
-import { FlatList, Text, View } from 'react-native';
+import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
-import { DayRow } from '@/components/log-list';
+import { DeleteIconButton } from '@/components/delete-action';
+import { RowText } from '@/components/log-list';
 import { ProgramCover } from '@/components/program-cover';
 import { getActiveProgram, listPrograms } from '@/db/programs';
-import { listTrainingDays } from '@/db/training-days';
+import { deleteTrainingDay, listTrainingDays } from '@/db/training-days';
+import { useDetailUpdate } from '@/hooks/use-detail-update';
 import { useFocusedData } from '@/hooks/use-focused-data';
 
 async function loadHome(db: SQLiteDatabase) {
@@ -17,8 +19,10 @@ async function loadHome(db: SQLiteDatabase) {
 }
 
 export default function HomeScreen() {
+  const db = useSQLiteContext();
   const router = useRouter();
-  const { data } = useFocusedData(loadHome);
+  const { data, reload } = useFocusedData(loadHome);
+  const { busy, update } = useDetailUpdate(reload);
   const activeProgram = data?.activeProgram;
   const days = data?.days ?? [];
 
@@ -59,14 +63,10 @@ export default function HomeScreen() {
                 detail={days.length
                   ? `${days.length} training ${days.length === 1 ? 'day' : 'days'}`
                   : 'Add your first training day.'}
-                action={days.length ? undefined : {
-                  label: 'Edit program',
-                  icon: 'edit',
-                  onPress: () => router.push({
-                    pathname: '/program/[programId]',
-                    params: { programId: String(activeProgram.id) },
-                  }),
-                }}
+                onOpen={() => router.push({
+                  pathname: '/program/[programId]',
+                  params: { programId: String(activeProgram.id) },
+                })}
               />
             ) : null}
             {days.length ? (
@@ -76,7 +76,26 @@ export default function HomeScreen() {
             ) : null}
           </>
         }
-        renderItem={({ item, index }) => <DayRow name={item.name} index={index} />}
+        renderItem={({ item, index }) => (
+          <View className="flex-row items-center border-b border-rule">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={item.name}
+              accessibilityHint="Opens the day and its exercises"
+              className="flex-1 active:bg-tint"
+              onPress={() => router.push({ pathname: '/day/[dayId]', params: { dayId: String(item.id) } })}>
+              <RowText name={item.name} index={index} />
+            </Pressable>
+            <DeleteIconButton
+              label={`Delete ${item.name}`}
+              title={`Delete ${item.name}?`}
+              consequence="This removes the day from the program. Its past workouts stay in history."
+              action="Delete day"
+              disabled={busy}
+              onConfirm={() => update('Could not delete the day', () => deleteTrainingDay(db, item.id))}
+            />
+          </View>
+        )}
       />
     </SafeAreaView>
   );

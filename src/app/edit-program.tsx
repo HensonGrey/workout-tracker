@@ -1,81 +1,37 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
+import { useCallback } from 'react';
+import { Text } from 'react-native';
 
-import { Button } from '@/components/button';
+import { NameFields } from '@/components/name-fields';
 import { NameForm } from '@/components/name-form';
-import { TextField } from '@/components/text-field';
-import { createProgram, deleteProgram, getProgram, renameProgram } from '@/db/programs';
+import { createProgram, getProgram, renameProgram } from '@/db/programs';
+import { useFocusedData } from '@/hooks/use-focused-data';
 
-/** Creates a program, or renames / deletes the one in `programId`. */
 export default function EditProgramScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
-  const { programId: programIdParam } = useLocalSearchParams<{ programId?: string }>();
-  const programId = programIdParam ? Number(programIdParam) : null;
+  const params = useLocalSearchParams<{ programId?: string }>();
+  const isRename = params.programId !== undefined;
+  const programId = Number(params.programId);
+  const load = useCallback(async (database: SQLiteDatabase) => {
+    if (!Number.isSafeInteger(programId) || programId < 1) return null;
+    return getProgram(database, programId);
+  }, [programId]);
+  const { data: program } = useFocusedData(load);
 
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (programId === null) return;
-    getProgram(db, programId).then((program) => setName(program?.name ?? ''));
-  }, [db, programId]);
-
-  async function saveProgram() {
-    try {
-      if (programId === null) {
-        await createProgram(db, name);
-      } else {
-        await renameProgram(db, programId, name);
-      }
-      router.back();
-    } catch (saveError) {
-      setError((saveError as Error).message);
-    }
-  }
-
-  function confirmDeleteProgram() {
-    if (programId === null) return;
-    Alert.alert(`Delete ${name}?`, 'This deletes its training days, exercises and workout history.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete program',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteProgram(db, programId);
-            router.dismissTo('/programs');
-          } catch (deleteError) {
-            Alert.alert('Could not delete the program', (deleteError as Error).message);
-          }
-        },
-      },
-    ]);
+  async function save(name: string) {
+    if (isRename) await renameProgram(db, programId, name);
+    else await createProgram(db, name);
+    if (router.canGoBack()) router.back();
+    else router.replace('/programs');
   }
 
   return (
-    <NameForm title={programId === null ? 'New program' : 'Edit program'}>
-      <TextField
-        label="Program name"
-        placeholder="e.g. Strength"
-        value={name}
-        onChangeText={(text) => {
-          setName(text);
-          setError(null);
-        }}
-        error={error}
-        autoFocus={programId === null}
-        returnKeyType="done"
-        onSubmitEditing={saveProgram}
-      />
-      <Button label={programId === null ? 'Create program' : 'Save changes'} onPress={saveProgram} />
-      {programId !== null ? (
-        <View className="mt-3 items-start border-t border-rule pt-3">
-          <Button label="Delete program" variant="destructive" onPress={confirmDeleteProgram} />
-        </View>
-      ) : null}
+    <NameForm title={isRename ? 'Rename program' : 'New program'}>
+      {!isRename || program ? (
+        <NameFields kind="program" initialName={program?.name} onSave={save} />
+      ) : program === null ? <Text className="text-body text-text">Program not found.</Text> : null}
     </NameForm>
   );
 }

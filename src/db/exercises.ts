@@ -226,15 +226,18 @@ export async function getExerciseSuggestions(
   db: SQLiteDatabase,
   programId: number,
   query: string,
+  trainingDayId?: number,
 ): Promise<ExerciseSuggestions> {
   const needle = collapseSpaces(query).toLowerCase();
+  if (!needle) return { programExercises: [], libraryNames: [] };
+  // The day's own exercises are left out before the limit, so they can't crowd out the rest.
   const exercises = await db.getAllAsync<Exercise>(
-    'SELECT * FROM exercise WHERE programId = ? ORDER BY id',
-    [programId],
+    `SELECT * FROM exercise WHERE programId = ?
+      AND id NOT IN (SELECT exerciseId FROM training_day_exercise WHERE trainingDayId = ?)
+      ORDER BY id`,
+    [programId, trainingDayId ?? null],
   );
-  const library = needle
-    ? await db.getAllAsync<Pick<LibraryExercise, 'name'>>('SELECT name FROM exercise_library ORDER BY id')
-    : [];
+  const library = await db.getAllAsync<Pick<LibraryExercise, 'name'>>('SELECT name FROM exercise_library ORDER BY id');
   return {
     programExercises: rankMatches(exercises, needle, (exercise) => exercise.name, compareExercises),
     libraryNames: rankMatches(library.map((entry) => entry.name), needle, (name) => name, compareText),

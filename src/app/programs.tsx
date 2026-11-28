@@ -1,28 +1,19 @@
 import { Stack, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/button';
-import { EmptyState } from '@/components/empty-state';
-import { Icon } from '@/components/icon';
-import { ActiveLabel, AddFooter } from '@/components/log-list';
-import { listPrograms, setActiveProgram } from '@/db/programs';
+import { DeleteIconButton } from '@/components/delete-action';
+import { ActiveLabel, AddButton } from '@/components/log-list';
+import { deleteProgram, listPrograms } from '@/db/programs';
+import { useDetailUpdate } from '@/hooks/use-detail-update';
 import { useFocusedData } from '@/hooks/use-focused-data';
 
 export default function ProgramsScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const { data: programs, reload } = useFocusedData(listPrograms);
-
-  async function activateProgram(programId: number) {
-    try {
-      await setActiveProgram(db, programId);
-      await reload();
-    } catch (error) {
-      Alert.alert('Could not set the active program', (error as Error).message);
-    }
-  }
+  const { busy, update } = useDetailUpdate(reload);
 
   function openProgram(programId: number) {
     router.push({ pathname: '/program/[programId]', params: { programId: String(programId) } });
@@ -40,33 +31,35 @@ export default function ProgramsScreen() {
             Programs
           </Text>
         }
-        ListEmptyComponent={programs ? (
-          <EmptyState
-            title="No programs yet."
-            message="Create a program, then add your training days."
-            actionLabel="Create program"
-            icon="add"
-            onAction={() => router.push('/edit-program')}
+        ListFooterComponent={programs ? (
+          <AddButton
+            label="Create program"
+            emptyText={programs.length ? undefined : 'No programs yet.'}
+            onPress={() => router.push('/edit-program')}
           />
         ) : undefined}
         renderItem={({ item: program }) => (
-          <View className="items-start gap-1 border-t border-rule pb-4 pt-2">
+          <View className="flex-row items-center border-b border-rule">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={program.name}
+              accessibilityLabel={program.isActive ? `${program.name}, active` : program.name}
               accessibilityHint="Opens the program and its training days"
               onPress={() => openProgram(program.id)}
-              className="min-h-12 w-full flex-row items-center gap-3 rounded-control py-2 active:bg-tint">
-              <Text className="flex-1 text-row font-semibold text-text">{program.name}</Text>
-              <Icon name="chevron" color="muted" size={18} />
+              className="min-h-16 flex-1 justify-center gap-2 py-3 active:bg-tint">
+              <Text className="text-row font-semibold text-text">{program.name}</Text>
+              {program.isActive ? <ActiveLabel /> : null}
             </Pressable>
-            {program.isActive ? <ActiveLabel /> : (
-              <Button label="Set active" variant="secondary" onPress={() => activateProgram(program.id)} />
-            )}
+            <DeleteIconButton
+              label={`Delete ${program.name}`}
+              title={`Delete ${program.name}?`}
+              consequence="This deletes its training days, exercises and workout history."
+              action="Delete program"
+              disabled={busy}
+              onConfirm={() => update('Could not delete the program', () => deleteProgram(db, program.id))}
+            />
           </View>
         )}
       />
-      {programs?.length ? <AddFooter label="Create program" onPress={() => router.push('/edit-program')} /> : null}
     </SafeAreaView>
   );
 }
