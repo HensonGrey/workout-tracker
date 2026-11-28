@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, Text, type TextInputInstance, useWindowDimensions, View } from 'react-native';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, Switch, Text, type TextInputInstance, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { NameForm } from '@/components/name-form';
@@ -9,18 +9,23 @@ import { TextField } from '@/components/text-field';
 import type { Exercise } from '@/db/entities';
 import {
   addExerciseToDay,
+  type BodyWeightChoice,
+  type ExerciseIdentity,
   type ExerciseSuggestions,
-  getDayExercise,
+  getExerciseBodyWeightSetting,
   getExerciseSuggestions,
+  isSamePrescription,
   listDayExercises,
+  listProgramExerciseSettings,
+  normalizeExerciseName,
   updateDayExercise,
 } from '@/db/exercises';
 import { getTrainingDay } from '@/db/training-days';
 import { useFocusedData } from '@/hooks/use-focused-data';
 import { describePrescription, formatPrescription } from '@/prescription';
+import { ThemePalette } from '@/themes';
 
 type Field = 'name' | 'sets' | 'reps' | 'notes';
-type FormValues = { name: string; sets: string; reps: string };
 type Suggestion = { kind: 'exercise'; exercise: Exercise } | { kind: 'name'; name: string };
 
 // The data layer's messages that concern one field; any other error shows above the button.
@@ -40,30 +45,15 @@ function isId(value: number) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-// These follow the data layer's identity rules, so the history notice only appears for a real change.
-function normalizeName(name: string) {
-  return name.trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-function normalizeReps(reps: string) {
-  return reps.trim().replace(/\s+/g, ' ').replace(/\s*[-–—]\s*/g, '-');
-}
-
-function isSamePrescription(exercise: Exercise, values: FormValues) {
-  return normalizeName(exercise.name) === normalizeName(values.name)
-    && exercise.sets === Number(values.sets)
-    && normalizeReps(exercise.reps) === normalizeReps(values.reps);
-}
-
-function pickSuggestions(suggestions: ExerciseSuggestions, values: FormValues, placed: Exercise[]): Suggestion[] {
-  const typedName = normalizeName(values.name);
-  const programNames = new Set(suggestions.programExercises.map((exercise) => normalizeName(exercise.name)));
-  for (const exercise of placed) programNames.add(normalizeName(exercise.name));
+function pickSuggestions(suggestions: ExerciseSuggestions, values: ExerciseIdentity, placed: Exercise[]): Suggestion[] {
+  const typedName = normalizeExerciseName(values.name);
+  const programNames = new Set(suggestions.programExercises.map((exercise) => normalizeExerciseName(exercise.name)));
+  for (const exercise of placed) programNames.add(normalizeExerciseName(exercise.name));
   const exercises = suggestions.programExercises
     .filter((exercise) => !isSamePrescription(exercise, values))
     .map((exercise): Suggestion => ({ kind: 'exercise', exercise }));
   const names = suggestions.libraryNames
-    .filter((name) => normalizeName(name) !== typedName && !programNames.has(normalizeName(name)))
+    .filter((name) => normalizeExerciseName(name) !== typedName && !programNames.has(normalizeExerciseName(name)))
     .map((name): Suggestion => ({ kind: 'name', name }));
   return [...exercises, ...names].slice(0, maxSuggestions);
 }
@@ -71,6 +61,7 @@ function pickSuggestions(suggestions: ExerciseSuggestions, values: FormValues, p
 /** Adds an exercise to the day in `trainingDayId`, or edits the placement of `exerciseId` on it. */
 export default function EditExerciseScreen() {
   const db = useSQLiteContext();
+  const theme = useContext(ThemePalette);
   const router = useRouter();
   const params = useLocalSearchParams<{ trainingDayId?: string; exerciseId?: string }>();
   const isEdit = params.exerciseId !== undefined;
@@ -80,11 +71,16 @@ export default function EditExerciseScreen() {
     if (!isId(trainingDayId)) return null;
     const day = await getTrainingDay(database, trainingDayId);
     if (!day) return null;
-    const placement = isEdit && isId(exerciseId) ? await getDayExercise(database, trainingDayId, exerciseId) : null;
-    return { day, placement, placed: await listDayExercises(database, trainingDayId) };
+    const [placed, programExercises] = await Promise.all([
+      listDayExercises(database, trainingDayId),
+      listProgramExerciseSettings(database, day.programId),
+    ]);
+    const placement = isEdit ? placed.find((exercise) => exercise.id === exerciseId) ?? null : null;
+    return { day, placement, placed, programExercises };
   }, [trainingDayId, exerciseId, isEdit]);
   const { data } = useFocusedData(load);
   const [edits, setEdits] = useState<Partial<Record<Field, string>>>({});
+  const [bodyWeightChoice, setBodyWeightChoice] = useState<BodyWeightChoice>();
   const [suggestionsShown, setSuggestionsShown] = useState(false);
   const [suggestions, setSuggestions] = useState<ExerciseSuggestions | null>(null);
   const [error, setError] = useState<{ field?: Field; message: string } | null>(null);
@@ -103,9 +99,13 @@ export default function EditExerciseScreen() {
   const sets = edits.sets ?? (placement ? String(placement.sets) : '');
   const reps = edits.reps ?? placement?.reps ?? '';
   const notes = edits.notes ?? placement?.notes ?? '';
-  const identityChanged = !!placement && !isSamePrescription(placement, { name, sets, reps });
+  const prescription = { name, sets: Number(sets), reps };
+  const { matchId, locked, includesBodyWeight } = getExerciseBodyWeightSetting(
+    prescription, data?.programExercises ?? [], bodyWeightChoice,
+  );
+  const identityChanged = !!placement && !isSamePrescription(placement, prescription);
   const shownSuggestions = suggestionsShown && suggestions && data
-    ? pickSuggestions(suggestions, { name, sets, reps }, data.placed)
+    ? pickSuggestions(suggestions, prescription, data.placed)
     : [];
   const missing = data === null
     ? 'Training day not found.'
@@ -161,7 +161,7 @@ export default function EditExerciseScreen() {
     savingRef.current = true;
     setSaving(true);
     try {
-      const input = { name, sets: Number(sets), reps, notes };
+      const input = { ...prescription, notes, includesBodyWeight };
       if (isEdit) {
         await updateDayExercise(db, trainingDayId, exerciseId, input);
       } else {
@@ -271,6 +271,36 @@ export default function EditExerciseScreen() {
               </Text>
             ) : null}
           </View>
+          {locked ? (
+            <View className="gap-2">
+              <Text className="text-body text-text">
+                {includesBodyWeight ? 'Includes body weight' : 'Uses entered weight only'}
+              </Text>
+              <Text className="text-meta text-muted">To log weight differently, use a new exercise name.</Text>
+            </View>
+          ) : (
+            <View className="gap-2">
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="Include body weight"
+                accessibilityState={{ checked: includesBodyWeight }}
+                onPress={() => setBodyWeightChoice({ includesBodyWeight: !includesBodyWeight, matchId })}
+                className="min-h-12 flex-row items-center gap-4 active:bg-tint">
+                <Text className="flex-1 text-body text-text">Include body weight</Text>
+                <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
+                  <Switch
+                    value={includesBodyWeight}
+                    trackColor={{ false: theme.outline, true: theme.accent }}
+                    thumbColor={includesBodyWeight ? theme.onAccent : theme.surface}
+                    ios_backgroundColor={theme.outline}
+                  />
+                </View>
+              </Pressable>
+              {includesBodyWeight ? (
+                <Text className="text-meta text-muted">Enter only the weight you add during a workout.</Text>
+              ) : null}
+            </View>
+          )}
           {error && !error.field ? (
             <Text accessibilityRole="alert" className="text-meta text-danger">{error.message}</Text>
           ) : null}

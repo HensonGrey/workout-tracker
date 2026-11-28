@@ -15,9 +15,10 @@ A client-only Expo SDK 58 app (expo-router, React 19.3, RN 0.88, NativeWind 4 / 
 | 5. Training days | Done, committed |
 | 5b. Redesign by GPT-6.2 Astra (`docs/design.md` rewritten, all screens restyled) | Done, committed; owner approved it on a phone |
 | 6. Exercises on a day, interaction touch-up | Done, committed; owner approved it on a phone |
-| 7–13 | Not started |
+| 7. Session logic, Include body weight switch | Done, committed |
+| 8–13 | Not started |
 
-Lint, typecheck and all 65 tests pass at the last commit. The owner ran the app in Expo Go on 28-11-2026.
+Lint, typecheck and all 89 tests pass at the last commit. The owner ran the app in Expo Go on 28-11-2026.
 
 ### Running it
 
@@ -29,6 +30,8 @@ Lint, typecheck and all 65 tests pass at the last commit. The owner ran the app 
 
 - Extremely simple, nothing fancy. Light feel.
 - Create a program, set one as active, build on it. Option to start a day.
+- Starting a workout first requires today's body weight, and history shows it (owner, 28-11-2026).
+- Bodyweight exercises such as dips and pull-ups build on that body weight. You enter only the added weight and see the total for this workout and the previous one (owner, 28-11-2026).
 - Inside a day: one screen per exercise, with its history in this program below.
 - Skip an exercise, or skip the entire day.
 - Exercises have a notes field shown unobtrusively ("dips 4x10 @90%": 4 sets, 10 reps, note "@90%").
@@ -50,6 +53,13 @@ Lint, typecheck and all 65 tests pass at the last commit. The owner ran the app 
 - **Deleting a training day keeps its history:** sessions keep `dayName` and their `trainingDayId` becomes null.
 - **Unsaved set values live in memory only** (no draft tables); the session screen warns before leaving with edited, unsaved values.
 - **Start a day.** Tap a Home day to open its details. When sessions ship, give Start its own target and mark the day after the most recent completed or skipped session “Up next”, wrapping through the rotation. Allow one session in progress and show Resume on Home.
+- **Body weight (owner, 28-11-2026).** Start asks for today's body weight in kg (dot or comma) before the session exists. Nothing starts until a weight above 0 is entered. The field starts empty every time, and cancelling starts nothing. The weight is stored on the session and asked once per session, so Resume doesn't ask again. Every history entry shows it.
+- **Bodyweight exercises (owner, 28-11-2026; design by GPT-6.2 Astra, in design.md §5–6).**
+  - The exercise form has an **Include body weight** switch. It is on by default for Dips, Pull-Up, Chin-Up, Push-Up, Muscle-Up and Inverted Row, and off for other names.
+  - For such an exercise, a set stores only the added kg, and blank or 0 means body weight alone.
+  - The total (that session's body weight plus the added kg) is computed for display while typing, on saved sets and in history. It is never stored.
+  - The switch belongs to the exercise, shared by every day that uses it, and is not part of identity. It locks once the exercise has saved sets, because flipping it would change what its history means.
+  - Assisted lifts with negative added weight are out of scope.
 - **First program created while none is active becomes active.**
 - **Exercise library:** `exercise_library` table seeded by migration v2. Step 6 suggests names from it; any new name typed is added to it. Included in export.
 - **Reordering (owner, 21-11-2026).** Tap a row to open it. Hold and drag anywhere on it, except an exercise row's trash icon, to reorder days or exercises. Save the changed order once on drop through `reorderTrainingDays` or `reorderDayExercises`. Each row exposes the available **Move up** and **Move down** screen-reader actions.
@@ -67,10 +77,10 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 |---|---|
 | `program` | `id`, `name`, `isActive` (at most one = 1), `position`, `createdAt` |
 | `training_day` | `id`, `programId` (cascade), `name`, `position` |
-| `exercise` | `id`, `programId` (cascade), `name`, `sets`, `reps` (text, "10" or "8-12"); unique on program + name NOCASE + sets + reps |
+| `exercise` | `id`, `programId` (cascade), `name`, `sets`, `reps` (text, "10" or "8-12"), `includesBodyWeight` (0/1; v3); unique on program + name NOCASE + sets + reps |
 | `training_day_exercise` | `trainingDayId` (cascade), `exerciseId` (cascade), `position`, `notes` |
-| `workout_session` | `id`, `programId` (cascade), `trainingDayId` (set null), `dayName`, `status` (at most one `in_progress`), `startedAt`, `finishedAt` |
-| `set_entry` | `id`, `sessionId` (cascade), `exerciseId` (cascade), `setNumber`, `weight`, `reps` |
+| `workout_session` | `id`, `programId` (cascade), `trainingDayId` (set null), `dayName`, `status` (at most one `in_progress`), `startedAt`, `finishedAt`, `bodyWeight` (kg, > 0, set by every start; v3) |
+| `set_entry` | `id`, `sessionId` (cascade), `exerciseId` (cascade), `setNumber`, `weight` (kg; the added kg when the exercise includes body weight), `reps` |
 | `session_exercise` | `sessionId`, `exerciseId`, `skipped`, `notes`; a row exists only when skipped or noted |
 | `exercise_library` | `id`, `name` (unique NOCASE) — v2 |
 
@@ -78,8 +88,8 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 
 ## Code layout
 
-- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts`, `training-days.ts` and `exercises.ts` done; `workout-sessions.ts`, `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
-- `src/app/`: `_layout.tsx` (`GestureHandlerRootView`, theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `day/[dayId].tsx` (day editor), `edit-program.tsx`, `edit-day.tsx` and `edit-exercise.tsx` (modals). To come: `session/[sessionId].tsx`, `settings.tsx`.
+- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts`, `training-days.ts`, `exercises.ts` and `workout-sessions.ts` done; `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
+- `src/app/`: `_layout.tsx` (`GestureHandlerRootView`, theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `day/[dayId].tsx` (day editor), `edit-program.tsx`, `edit-day.tsx` and `edit-exercise.tsx` (modals). To come: `start-session.tsx` (the body-weight modal), `session/[sessionId].tsx`, `settings.tsx`.
 - `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`, `icon.tsx` (SF / Material symbols and icon buttons), `log-list.tsx` (ruled day and placement rows, active label, the add plus), `reorder-list.tsx` (drag-and-drop rows with the screen-reader move actions and an optional trash icon per row), `detail-heading.tsx` and `name-fields.tsx` (inline rename and guarded name submission), `delete-action.tsx` (the shared native delete confirmation and the trash icon button on Programs rows), `name-form.tsx` (modal form shell, keyboard-aware), `program-cover.tsx` (Home cover with the plate drawing). `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader). `src/prescription.ts` prints "4 × 10" and its screen-reader wording.
 - **Drag and drop:** `react-native-sortables` (`Sortable.Grid` with `customHandle`, a `Sortable.Handle` around each row's body, and `Sortable.Touchable` for the row tap and for the row trash icon, auto-scrolling inside an `Animated.ScrollView`), the only dependency added for step 6. The trash sits outside both the handle and the row's touchable, so tapping or holding it never opens or lifts the row. It needs no native code of its own, and its optional haptics stay off, so `react-native-haptic-feedback`, an optional dependency npm installs with it, is never loaded.
 - `src/themes.ts` + `tailwind.config.js`: semantic colours (`bg-background`, `bg-tint`, `border-rule`, `text-muted`, `bg-accent`…) read CSS variables set with NativeWind `vars()`; the `ThemePalette` context gives native props (symbols, header) the same hex values. Spacing keys are pinned to px because NativeWind's rem is 14 px.
@@ -114,10 +124,22 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 *Tests:* same name + sets + reps on two days → one row, separate program notes; different sets or reps → different row; another program → different row; editing sets/reps re-points the day and keeps the old history; unlink keeps the row; case and whitespace don't duplicate.
 *Manual:* Verify tap, scroll, hold-and-drop, saved order on return, VoiceOver/TalkBack move actions and long names at large text sizes. Try inline rename by tapping the title, cancel, the red row trash icons on Programs, Home and a day, and rapid Create/Save taps. Tap and hold an exercise row's trash icon: it asks to remove that exercise and never opens or lifts the row, while holding the rest of the row still drags. Check that the plus sits below the last row on Programs, a program and a day, and below the empty line when there are none. Check that sets × reps and the note share one line, with the note wrapping below at large text. Try "Dips, 4, 10, @90%" on Day A, "Dips, 4, 10" on Day B, "Dips, 3, 12" on Day C, "Dips, 4, 10" in Program 2.
 
-**7. Session logic (no UI).** `workout-sessions.ts`: start, save/edit/remove sets, skip exercise (keeps saved sets), session note, skip day, finish (unperformed exercises become skipped), one in progress, `getSuggestedNextDay` (advances past completed and skipped, wraps), history newest first with skips and notes, shared across days using the same exercise, separate for another sets/reps variant or program.
+**7. Session logic and the Include body weight switch.** Migration v3 adds `workout_session.bodyWeight` and `exercise.includesBodyWeight`, and switches the flag on for existing exercises named Dips, Pull-Up, Chin-Up, Push-Up, Muscle-Up or Inverted Row (none has history yet). `exercises.ts` saves the switch with the exercise and refuses to change it once the exercise has saved sets. The exercise form shows the switch per design §5, the only UI in this step. `workout-sessions.ts` covers:
+- start, which needs a body weight above 0 kg and creates nothing without one;
+- save, edit and remove sets;
+- skip an exercise (keeps saved sets) and undo the skip;
+- the session note;
+- skip the day;
+- finish (unperformed exercises become skipped);
+- one session in progress;
+- `getSuggestedNextDay` (advances past completed and skipped, wraps);
+- history newest first, with skips, notes and each session's body weight, shared across days using the same exercise, separate for another sets/reps variant or program.
 
-**8. Session screen.** `session/[sessionId].tsx` per `docs/design.md` §5–6: one exercise per screen, rows from `sets` prefilled from the last session, add/remove set, program note, session note, Previous / Next / Finish, Skip exercise / Skip day in a More menu, history below (latest three, "Show older"). Start and Resume on home.
-*Manual:* start Day A, do 5 sets of the 4x10 Dips with a note, skip the next exercise, finish; Day B shows those sets and the note; Day C's 3x12 Dips has no history; skip a day and home suggests the next one.
+*Tests:* each of those, plus a v2 database upgrading to v3 with its data kept, and the switch's defaults, sharing and lock.
+*Manual:* a new Dips or Pull-Up shows the switch on and Squat shows it off; turning it on for "Ring Dips" survives reopening and shows on another day with the same exercise.
+
+**8. Session screen.** `start-session.tsx` asks for body weight, then `session/[sessionId].tsx` per `docs/design.md` §5–6: one exercise per screen, rows from `sets` prefilled from the last session, add/remove set, program note, session note, Previous / Next / Finish, Skip exercise / Skip day in a More menu, history below (latest three, "Show older"). Bodyweight exercises take Added kg and show totals (§6). Start and Resume on home. While a day has a workout in progress, removing one of its exercises or changing an exercise's sets or reps is blocked, as deleting the day already is, because the session view would lose that exercise's saved sets. The session view must also handle a session whose `bodyWeight` is null.
+*Manual:* start Day A, which won't start with the body weight empty; enter "82,5", do 5 sets of the 4x10 Dips with a note, skip the next exercise, finish; Day B shows those sets, the note and the 82.5 kg body weight; Day C's 3x12 Dips has no history; on Dips, 10 added at 82.5 body weight reads "Total 92.5 kg", and next time its history shows 92.5 kg total under that session's body weight; skip a day and home suggests the next one.
 
 **9. Rest timer.** Count-up in the "Today's sets" heading, from the last saved set.
 *Tests:* elapsed seconds from the timestamp, never negative, formatting past 60 s.

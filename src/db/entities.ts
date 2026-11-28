@@ -30,6 +30,7 @@ export type Exercise = {
   sets: number;
   /** Free text such as "10" or "8-12". */
   reps: string;
+  includesBodyWeight: SqliteFlag;
 };
 
 /** Places an exercise on a training day, with the note written when building the program. */
@@ -60,6 +61,8 @@ export type WorkoutSession = {
   /** UTC, `YYYY-MM-DD HH:MM:SS`. */
   startedAt: string;
   finishedAt: string | null;
+  /** Kilograms, or null for sessions recorded before migration v3. */
+  bodyWeight: number | null;
 };
 
 /** One set actually done. */

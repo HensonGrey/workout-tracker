@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { WorkoutSession } from '../src/db/entities';
 import { DATABASE_VERSION, migrateDatabase } from '../src/db/migrate-database';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
@@ -66,7 +67,12 @@ describe('migrateDatabase', () => {
     const db = await openMigratedDatabase();
     await seedProgramWithHistory(db);
     // Rewinds to the state a device left on version 1 would be in.
-    await db.execAsync('DROP TABLE exercise_library; PRAGMA user_version = 1;');
+    await db.execAsync(`
+      ALTER TABLE workout_session DROP COLUMN bodyWeight;
+      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
+      DROP TABLE exercise_library;
+      PRAGMA user_version = 1;
+    `);
 
     await migrateDatabase(db);
 
@@ -74,6 +80,76 @@ describe('migrateDatabase', () => {
     expect(version?.user_version).toBe(DATABASE_VERSION);
     expect(await countRows(db, 'exercise_library')).toBeGreaterThanOrEqual(50);
     expect(await countRows(db, 'set_entry')).toBe(1);
+  });
+
+  it('upgrades a version 2 database to version 3 and keeps its data', async () => {
+    const db = await openMigratedDatabase();
+    await seedProgramWithHistory(db);
+    await db.execAsync(`
+      ALTER TABLE workout_session DROP COLUMN bodyWeight;
+      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
+      INSERT INTO exercise (programId, name, sets, reps) VALUES
+        (1, 'pULL-uP', 4, '10'), (1, 'CHIN-UP', 4, '10'), (1, 'push-up', 4, '10'),
+        (1, 'muscle-up', 4, '10'), (1, 'inverted ROW', 4, '10'), (1, 'Squat', 4, '10'), (1, 'Ring Dips', 4, '10');
+      INSERT INTO exercise_library (name) VALUES ('Custom lift');
+      PRAGMA user_version = 2;
+    `);
+    const sessions = await db.getAllAsync<Omit<WorkoutSession, 'bodyWeight'>>('SELECT * FROM workout_session');
+    const sets = await db.getAllAsync('SELECT * FROM set_entry');
+    const notes = await db.getAllAsync('SELECT * FROM session_exercise');
+    const library = await db.getAllAsync('SELECT * FROM exercise_library ORDER BY id');
+
+    await migrateDatabase(db);
+
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
+    expect(await db.getAllAsync('SELECT * FROM workout_session')).toEqual(
+      sessions.map((session) => ({ ...session, bodyWeight: null })),
+    );
+    expect(await db.getAllAsync('SELECT * FROM set_entry')).toEqual(sets);
+    expect(await db.getAllAsync('SELECT * FROM session_exercise')).toEqual(notes);
+    expect(await db.getAllAsync('SELECT * FROM exercise_library ORDER BY id')).toEqual(library);
+    expect(await db.getAllAsync('SELECT name, includesBodyWeight FROM exercise ORDER BY id')).toEqual([
+      { name: 'Dips', includesBodyWeight: 1 },
+      { name: 'pULL-uP', includesBodyWeight: 1 },
+      { name: 'CHIN-UP', includesBodyWeight: 1 },
+      { name: 'push-up', includesBodyWeight: 1 },
+      { name: 'muscle-up', includesBodyWeight: 1 },
+      { name: 'inverted ROW', includesBodyWeight: 1 },
+      { name: 'Squat', includesBodyWeight: 0 },
+      { name: 'Ring Dips', includesBodyWeight: 0 },
+    ]);
+    await expect(db.runAsync('UPDATE exercise SET includesBodyWeight = 2')).rejects.toThrow();
+    await expect(db.runAsync('UPDATE exercise SET includesBodyWeight = NULL')).rejects.toThrow();
+    await expect(db.runAsync('UPDATE workout_session SET bodyWeight = ?', [0])).rejects.toThrow();
+    await expect(db.runAsync('UPDATE workout_session SET bodyWeight = ?', [-1])).rejects.toThrow();
+    await db.runAsync('UPDATE workout_session SET bodyWeight = ?', [82.5]);
+    expect(await db.getFirstAsync('SELECT bodyWeight FROM workout_session')).toEqual({ bodyWeight: 82.5 });
+  });
+
+  it('flags the same six names in v3 when the exercise form defaults change later', async () => {
+    const db = await openMigratedDatabase();
+    await seedProgramWithHistory(db);
+    await db.execAsync(`
+      ALTER TABLE workout_session DROP COLUMN bodyWeight;
+      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
+      INSERT INTO exercise (programId, name, sets, reps) VALUES (1, 'Squat', 5, '5');
+      PRAGMA user_version = 2;
+    `);
+
+    let migrateWithChangedDefaults = migrateDatabase;
+    jest.isolateModules(() => {
+      jest.doMock('../src/db/exercises', () => ({ DEFAULT_BODY_WEIGHT_EXERCISES: ['Squat'] }));
+      ({ migrateDatabase: migrateWithChangedDefaults } = jest.requireActual<{ migrateDatabase: typeof migrateDatabase }>(
+        '../src/db/migrate-database',
+      ));
+    });
+    jest.dontMock('../src/db/exercises');
+    await migrateWithChangedDefaults(db);
+
+    expect(await db.getAllAsync('SELECT name, includesBodyWeight FROM exercise ORDER BY id')).toEqual([
+      { name: 'Dips', includesBodyWeight: 1 },
+      { name: 'Squat', includesBodyWeight: 0 },
+    ]);
   });
 
   it('rejects a library name that differs only in case', async () => {

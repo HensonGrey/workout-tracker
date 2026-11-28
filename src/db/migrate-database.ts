@@ -172,8 +172,18 @@ const EXERCISE_LIBRARY_V2 = `
     ${SEEDED_LIBRARY_EXERCISES.map((name) => `('${name.replaceAll("'", "''")}')`).join(',\n    ')};
 `;
 
+// Frozen with this migration like the seed above, so changing the form's defaults in exercises.ts never changes it.
+const BODY_WEIGHT_EXERCISES_V3 = ['Dips', 'Pull-Up', 'Chin-Up', 'Push-Up', 'Muscle-Up', 'Inverted Row'];
+
+const BODY_WEIGHT_V3 = `
+  ALTER TABLE workout_session ADD COLUMN bodyWeight REAL CHECK (bodyWeight > 0);
+  ALTER TABLE exercise ADD COLUMN includesBodyWeight INTEGER NOT NULL DEFAULT 0 CHECK (includesBodyWeight IN (0, 1));
+  UPDATE exercise SET includesBodyWeight = 1
+  WHERE name COLLATE NOCASE IN (${BODY_WEIGHT_EXERCISES_V3.map((name) => `'${name.replaceAll("'", "''")}'`).join(', ')});
+`;
+
 // Index + 1 is the schema version; never edit an applied migration, append a new one.
-const MIGRATIONS = [SCHEMA_V1, EXERCISE_LIBRARY_V2];
+const MIGRATIONS = [SCHEMA_V1, EXERCISE_LIBRARY_V2, BODY_WEIGHT_V3];
 
 export const DATABASE_VERSION = MIGRATIONS.length;
 

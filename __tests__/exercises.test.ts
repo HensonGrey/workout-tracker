@@ -2,9 +2,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   addExerciseToDay,
+  type BodyWeightChoice,
   getDayExercise,
+  getExerciseBodyWeightSetting,
   getExerciseSuggestions,
   listDayExercises,
+  listProgramExerciseSettings,
   removeExerciseFromDay,
   reorderDayExercises,
   updateDayExercise,
@@ -16,6 +19,7 @@ import { openTestDatabase } from '../test-utils/open-test-database';
 
 const SETS_ERROR = 'Sets must be a whole number of at least 1.';
 const DUPLICATE_ERROR = 'This exercise is already on this day.';
+const BODY_WEIGHT_LOCK_ERROR = 'Include body weight cannot be changed once this exercise has saved sets.';
 
 async function openMigratedDatabase() {
   const db = openTestDatabase();
@@ -32,8 +36,8 @@ async function createProgramWithDays(db: SQLiteDatabase, name: string, dayNames:
   return { programId, dayIds };
 }
 
-function input(name: string, sets: number, reps: string, notes = '') {
-  return { name, sets, reps, notes };
+function input(name: string, sets: number, reps: string, notes = '', includesBodyWeight = false) {
+  return { name, sets, reps, notes, includesBodyWeight };
 }
 
 async function countRows(db: SQLiteDatabase, table: string) {
@@ -70,10 +74,10 @@ describe('exercises on a day', () => {
     expect(onDayB).toBe(onDayA);
     expect(await countRows(db, 'exercise')).toBe(1);
     expect(await listDayExercises(db, dayAId)).toEqual([
-      { id: onDayA, programId, name: 'Dips', sets: 4, reps: '10', position: 0, notes: '@90%' },
+      { id: onDayA, programId, name: 'Dips', sets: 4, reps: '10', includesBodyWeight: 0, position: 0, notes: '@90%' },
     ]);
     expect(await listDayExercises(db, dayBId)).toEqual([
-      { id: onDayA, programId, name: 'Dips', sets: 4, reps: '10', position: 0, notes: '' },
+      { id: onDayA, programId, name: 'Dips', sets: 4, reps: '10', includesBodyWeight: 0, position: 0, notes: '' },
     ]);
   });
 
@@ -137,10 +141,10 @@ describe('exercises on a day', () => {
     const { dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
     await addExerciseToDay(db, dayId, input('Dips', 4, '10', '@90%'));
 
-    await expect(addExerciseToDay(db, dayId, input('dips ', 4, '10', 'again'))).rejects.toThrow(DUPLICATE_ERROR);
+    await expect(addExerciseToDay(db, dayId, input('dips ', 4, '10', 'again', true))).rejects.toThrow(DUPLICATE_ERROR);
 
-    expect((await listDayExercises(db, dayId)).map((exercise) => [exercise.name, exercise.notes])).toEqual([
-      ['Dips', '@90%'],
+    expect(await listDayExercises(db, dayId)).toEqual([
+      expect.objectContaining({ name: 'Dips', notes: '@90%', includesBodyWeight: 0 }),
     ]);
   });
 
@@ -197,7 +201,7 @@ describe('exercises on a day', () => {
     const rowId = await addExerciseToDay(db, dayId, input('Barbell Row', 3, '8'));
     await logSet(db, programId, dayId, dipsId);
 
-    const fewerSetsId = await updateDayExercise(db, dayId, dipsId, input('Dips', 3, '10', '@80%'));
+    const fewerSetsId = await updateDayExercise(db, dayId, dipsId, input('Dips', 3, '10', '@80%', true));
     const moreRepsId = await updateDayExercise(db, dayId, rowId, input('Barbell Row', 3, '12'));
 
     expect(fewerSetsId).not.toBe(dipsId);
@@ -208,10 +212,12 @@ describe('exercises on a day', () => {
       [fewerSetsId, 'Dips', 3, '10', 1, '@80%'],
       [moreRepsId, 'Barbell Row', 3, '12', 2, ''],
     ]);
-    expect(await db.getFirstAsync('SELECT name, sets, reps FROM exercise WHERE id = ?', [dipsId])).toEqual({
+    expect(await getDayExercise(db, dayId, fewerSetsId)).toMatchObject({ includesBodyWeight: 1 });
+    expect(await db.getFirstAsync('SELECT * FROM exercise WHERE id = ?', [dipsId])).toMatchObject({
       name: 'Dips',
       sets: 4,
       reps: '10',
+      includesBodyWeight: 0,
     });
     expect(await db.getAllAsync('SELECT exerciseId, weight, reps FROM set_entry')).toEqual([
       { exerciseId: dipsId, weight: 20, reps: 10 },
@@ -224,10 +230,12 @@ describe('exercises on a day', () => {
     const heavyId = await addExerciseToDay(db, dayAId, input('Dips', 4, '10', '@90%'));
     const lightId = await addExerciseToDay(db, dayBId, input('Dips', 3, '12'));
 
-    expect(await updateDayExercise(db, dayBId, lightId, input('dips', 4, '10', 'easy'))).toBe(heavyId);
+    expect(await updateDayExercise(db, dayBId, lightId, input('dips', 4, '10', 'easy', true))).toBe(heavyId);
 
-    expect(await getDayExercise(db, dayAId, heavyId)).toMatchObject({ notes: '@90%' });
-    expect(await getDayExercise(db, dayBId, heavyId)).toMatchObject({ name: 'Dips', sets: 4, reps: '10', notes: 'easy' });
+    expect(await getDayExercise(db, dayAId, heavyId)).toMatchObject({ notes: '@90%', includesBodyWeight: 1 });
+    expect(await getDayExercise(db, dayBId, heavyId)).toMatchObject({
+      name: 'Dips', sets: 4, reps: '10', notes: 'easy', includesBodyWeight: 1,
+    });
     expect(await db.getAllAsync('SELECT id FROM exercise')).toEqual([{ id: heavyId }]);
   });
 
@@ -374,6 +382,7 @@ describe('exercises on a day', () => {
       name: 'Dips',
       sets: 4,
       reps: '10',
+      includesBodyWeight: 0,
       position: 1,
       notes: '@90%',
     });
@@ -413,6 +422,94 @@ describe('exercises on a day', () => {
   });
 });
 
+describe('include body weight', () => {
+  it('saves the requested flag when creating either a default or a custom exercise', async () => {
+    const db = await openMigratedDatabase();
+    const { dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+
+    const ringDips = await addExerciseToDay(db, dayId, input('Ring Dips', 3, '8', '', true));
+    const dips = await addExerciseToDay(db, dayId, input('Dips', 3, '8'));
+
+    expect(await getDayExercise(db, dayId, ringDips)).toMatchObject({ includesBodyWeight: 1 });
+    expect(await getDayExercise(db, dayId, dips)).toMatchObject({ includesBodyWeight: 0 });
+  });
+
+  it('updates the flag on every day when adding a match or editing the same prescription', async () => {
+    const db = await openMigratedDatabase();
+    const { dayIds: [dayA, dayB] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
+    const dips = await addExerciseToDay(db, dayA, input('Dips', 4, '8-12'));
+
+    expect(await addExerciseToDay(db, dayB, input(' dips ', 4, '8 – 12', '', true))).toBe(dips);
+    expect(await getDayExercise(db, dayA, dips)).toMatchObject({ includesBodyWeight: 1 });
+    expect(await getDayExercise(db, dayB, dips)).toMatchObject({ includesBodyWeight: 1 });
+
+    expect(await updateDayExercise(db, dayA, dips, input('Dips', 4, '8-12'))).toBe(dips);
+    expect(await getDayExercise(db, dayA, dips)).toMatchObject({ includesBodyWeight: 0 });
+    expect(await getDayExercise(db, dayB, dips)).toMatchObject({ includesBodyWeight: 0 });
+  });
+
+  it('rejects flag changes once any day has saved sets, and allows saving the same flag', async () => {
+    const db = await openMigratedDatabase();
+    const { programId, dayIds: [dayA, dayB] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
+    const dipsOn = input('Dips', 4, '10', '', true);
+    const dipsOff = input('Dips', 4, '10', 'changed note');
+    const dips = await addExerciseToDay(db, dayA, dipsOn);
+    const other = await addExerciseToDay(db, dayB, input('Squat', 4, '10'));
+    await logSet(db, programId, dayA, dips);
+
+    await expect(updateDayExercise(db, dayA, dips, dipsOff)).rejects.toThrow(BODY_WEIGHT_LOCK_ERROR);
+    await expect(addExerciseToDay(db, dayB, dipsOff)).rejects.toThrow(BODY_WEIGHT_LOCK_ERROR);
+    await expect(updateDayExercise(db, dayB, other, dipsOff)).rejects.toThrow(BODY_WEIGHT_LOCK_ERROR);
+    expect(await getDayExercise(db, dayA, dips)).toMatchObject({ includesBodyWeight: 1, notes: '' });
+    expect((await listDayExercises(db, dayB)).map(({ id }) => id)).toEqual([other]);
+
+    expect(await addExerciseToDay(db, dayB, dipsOn)).toBe(dips);
+    expect(await updateDayExercise(db, dayB, dips, { ...dipsOn, notes: 'paused' })).toBe(dips);
+    expect(await getDayExercise(db, dayB, dips)).toMatchObject({ includesBodyWeight: 1, notes: 'paused' });
+  });
+
+  it('starts new prescriptions on for the six names by the name rules, and shows an exact match its stored setting', async () => {
+    const db = await openMigratedDatabase();
+    const { programId, dayIds: [dayA] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+    const row = await addExerciseToDay(db, dayA, input('Inverted Row', 3, '8-12'));
+    const ringDips = await addExerciseToDay(db, dayA, input('Ring Dips', 3, '8', '', true));
+    const exercises = await listProgramExerciseSettings(db, programId);
+    const setting = (name: string, sets = 4, reps = '10') => getExerciseBodyWeightSetting({ name, sets, reps }, exercises);
+
+    for (const name of ['  dips ', 'PULL-UP', 'chin-up', 'Push-Up', 'muscle-UP', 'inverted \t ROW']) {
+      expect(setting(name)).toEqual({ matchId: undefined, locked: false, includesBodyWeight: true });
+    }
+    for (const name of ['Squat', 'Ring Dips', 'Pull Up', 'Dip']) expect(setting(name).includesBodyWeight).toBe(false);
+    expect(setting('  INVERTED \t row ', 3, '8 – 12')).toEqual({ matchId: row, locked: false, includesBodyWeight: false });
+    expect(setting('ring dips', 3, '8')).toEqual({ matchId: ringDips, locked: false, includesBodyWeight: true });
+  });
+
+  it('keeps one manual choice while the form is open, but shows a typed match its stored setting', async () => {
+    const db = await openMigratedDatabase();
+    const { programId, dayIds: [dayA] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+    const dips = await addExerciseToDay(db, dayA, input('Dips', 4, '10', '', true));
+    await addExerciseToDay(db, dayA, input('Ring Dips', 3, '8', '', true));
+    const exercises = await listProgramExerciseSettings(db, programId);
+    const shown = (name: string, sets: number, reps: string, choice: BodyWeightChoice) =>
+      getExerciseBodyWeightSetting({ name, sets, reps }, exercises, choice).includesBodyWeight;
+
+    const offOnNew = { includesBodyWeight: false };
+    expect(shown('Chin-Up', 3, '8', offOnNew)).toBe(false);
+    expect(shown('Pull-Up', 4, '6', offOnNew)).toBe(false);
+    expect(shown('dips', 4, '10', offOnNew)).toBe(true);
+
+    const offOnDips = { includesBodyWeight: false, matchId: dips };
+    expect(shown('Dips', 4, '10', offOnDips)).toBe(false);
+    expect(shown('Dips', 3, '10', offOnDips)).toBe(false);
+    expect(shown('Ring Dips', 3, '8', offOnDips)).toBe(true);
+
+    await logSet(db, programId, dayA, dips);
+    expect(getExerciseBodyWeightSetting(
+      { name: 'Dips', sets: 4, reps: '10' }, await listProgramExerciseSettings(db, programId), offOnDips,
+    )).toEqual({ matchId: dips, locked: true, includesBodyWeight: true });
+  });
+});
+
 describe('exercise suggestions', () => {
   it('suggests every prescription in the program and library names that contain the query', async () => {
     const db = await openMigratedDatabase();
@@ -425,8 +522,8 @@ describe('exercise suggestions', () => {
 
     expect(await getExerciseSuggestions(db, strength.programId, 'RCHER')).toEqual({
       programExercises: [
-        { id: lightId, programId: strength.programId, name: 'Zercher Squat', sets: 3, reps: '8' },
-        { id: heavyId, programId: strength.programId, name: 'Zercher Squat', sets: 5, reps: '5' },
+        { id: lightId, programId: strength.programId, name: 'Zercher Squat', sets: 3, reps: '8', includesBodyWeight: 0 },
+        { id: heavyId, programId: strength.programId, name: 'Zercher Squat', sets: 5, reps: '5', includesBodyWeight: 0 },
       ],
       libraryNames: ['Zercher Carry', 'Zercher Squat'],
     });
