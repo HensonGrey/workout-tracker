@@ -1,11 +1,12 @@
-import { useContext } from 'react';
-import { Text, TextInput, type TextInputProps, View } from 'react-native';
+import { type Ref, useContext } from 'react';
+import { Text, TextInput, type TextInputInstance, type TextInputProps, View } from 'react-native';
 
 import { ThemePalette } from '@/themes';
 
 type TextFieldProps = Omit<TextInputProps, 'className'> & {
   label: string;
   error?: string | null;
+  ref?: Ref<TextInputInstance>;
 };
 
 export function TextField({ label, error, ...inputProps }: TextFieldProps) {

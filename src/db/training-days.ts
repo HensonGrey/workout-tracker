@@ -30,20 +30,18 @@ export async function renameTrainingDay(db: SQLiteDatabase, trainingDayId: numbe
   await db.runAsync('UPDATE training_day SET name = ? WHERE id = ?', [requireName(name), trainingDayId]);
 }
 
-export async function moveTrainingDay(
+export async function reorderTrainingDays(
   db: SQLiteDatabase,
-  trainingDayId: number,
-  direction: 'up' | 'down',
+  programId: number,
+  trainingDayIds: number[],
 ): Promise<void> {
   await db.withTransactionAsync(async () => {
-    const day = await getTrainingDay(db, trainingDayId);
-    if (!day) return;
-    const days = await listTrainingDays(db, day.programId);
-    const index = days.findIndex((candidate) => candidate.id === day.id);
-    const neighbour: TrainingDay | undefined = days[direction === 'up' ? index - 1 : index + 1];
-    if (!neighbour) return;
-    await db.runAsync('UPDATE training_day SET position = ? WHERE id = ?', [neighbour.position, day.id]);
-    await db.runAsync('UPDATE training_day SET position = ? WHERE id = ?', [day.position, neighbour.id]);
+    for (const [position, trainingDayId] of trainingDayIds.entries()) {
+      await db.runAsync(
+        'UPDATE training_day SET position = ? WHERE id = ? AND programId = ?',
+        [position, trainingDayId, programId],
+      );
+    }
   });
 }
 

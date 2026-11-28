@@ -14,7 +14,7 @@ A client-only Expo SDK 58 app (expo-router, React 19.3, RN 0.88, NativeWind 4 / 
 | 4b. Exercise library (migration v2, 87 seeded names) | Done, committed |
 | 5. Training days | Done, committed |
 | 5b. Redesign by GPT-6.2 Astra (`docs/design.md` rewritten, all screens restyled) | Done, committed; owner approved it on a phone |
-| 6. Exercises on a day | Next |
+| 6. Exercises on a day | Done, not committed |
 | 7–13 | Not started |
 
 Lint, typecheck and all 39 tests pass at the last commit. The owner ran the app in Expo Go on 21-11-2026.
@@ -52,6 +52,7 @@ Lint, typecheck and all 39 tests pass at the last commit. The owner ran the app 
 - **Start a day:** home lists the active program's days, the one after the latest completed or skipped session highlighted as "Up next" (wrapping). One session in progress at a time; home shows Resume.
 - **First program created while none is active becomes active.**
 - **Exercise library:** `exercise_library` table seeded by migration v2. Step 6 suggests names from it; any new name typed is added to it. Included in export.
+- **Reordering is drag and drop (owner, 21-11-2026):** no move buttons. Days and a day's exercises are dragged by a grip on each row with `react-native-sortables` (pure JS on Reanimated and Gesture Handler, so it runs in Expo Go), and the new order is saved once, on drop, through `reorderTrainingDays` / `reorderDayExercises`. Screen readers can't drag, so each row's main control has **Move up** / **Move down** accessibility actions that save the swapped order.
 - **Rest timer:** starts at 0:00 when a set is saved, resets on the next saved set, computed from a start timestamp so backgrounding doesn't break it. No target or alarm.
 - **Themes:** System / Light / Dark, Astra's Sage / Sand / Plum, and custom = light or dark base + one accent from a 10-swatch grid. Stored in `expo-sqlite/kv-store`, not exported. The light, dark, Sage, Sand and Plum palettes already exist in `src/themes.ts` (from the redesign); step 10 adds the picker and the custom accent.
 - **Export:** one JSON file with a `schemaVersion` and every table. **Import replaces all data** in one transaction after a confirm dialog. No merge.
@@ -72,13 +73,14 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 | `session_exercise` | `sessionId`, `exerciseId`, `skipped`, `notes`; a row exists only when skipped or noted |
 | `exercise_library` | `id`, `name` (unique NOCASE) — v2 |
 
-`position` is display order (Astra's Move up / Move down).
+`position` is display order, set by drag and drop.
 
 ## Code layout
 
-- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts` done; `training-days.ts`, `exercises.ts`, `workout-sessions.ts`, `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
-- `src/app/`: `_layout.tsx` (theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `edit-program.tsx` and `edit-day.tsx` (modals). To come: `day/[dayId].tsx`, `session/[sessionId].tsx`, `settings.tsx`.
-- `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`, `more-menu.tsx` (bottom-sheet menu), `icon.tsx` (SF / Material symbols), `log-list.tsx` (ruled day rows, footer), `name-form.tsx` (modal form shell), `program-cover.tsx` (Home cover with the plate drawing). `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader).
+- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts`, `training-days.ts` and `exercises.ts` done; `workout-sessions.ts`, `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
+- `src/app/`: `_layout.tsx` (`GestureHandlerRootView`, theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `day/[dayId].tsx` (day editor), `edit-program.tsx`, `edit-day.tsx` and `edit-exercise.tsx` (modals). To come: `session/[sessionId].tsx`, `settings.tsx`.
+- `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`, `more-menu.tsx` (bottom-sheet menu), `icon.tsx` (SF / Material symbols), `log-list.tsx` (ruled day and placement rows, footer), `reorder-list.tsx` (drag-and-drop rows with the screen-reader move actions), `name-form.tsx` (modal form shell, keyboard-aware), `program-cover.tsx` (Home cover with the plate drawing). `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader). `src/prescription.ts` prints "4 × 10" and its screen-reader wording.
+- **Drag and drop:** `react-native-sortables` (`Sortable.Grid` with `customHandle`, auto-scrolling inside an `Animated.ScrollView`), the only dependency added for step 6. It needs no native code of its own, and its optional haptics stay off, so `react-native-haptic-feedback`, an optional dependency npm installs with it, is never loaded.
 - `src/themes.ts` + `tailwind.config.js`: semantic colours (`bg-background`, `bg-tint`, `border-rule`, `text-muted`, `bg-accent`…) read CSS variables set with NativeWind `vars()`; the `ThemePalette` context gives native props (symbols, header) the same hex values. Spacing keys are pinned to px because NativeWind's rem is 14 px.
 - **Tests** in `__tests__/`, run against real SQLite through Node's built-in `node:sqlite` (`test-utils/open-test-database.ts`). No SQL mocks.
 
@@ -103,8 +105,8 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 
 **4b. Exercise library.** ⚠️ unverified. *Tests:* seeded with 50–100 names, a v1 database upgrades and keeps its data, case-insensitive uniqueness.
 
-**5. Training days.** `training-days.ts`, `program/[programId].tsx` (add, rename, move up/down, delete), days listed on home; tapping a program row opens it (edit/delete move to a header button).
-*Tests:* days scoped to their program, ordering and moves, cascade with the program, deleting a day keeps its sessions.
+**5. Training days.** `training-days.ts`, `program/[programId].tsx` (add, rename, reorder, delete), days listed on home; tapping a program row opens it (edit/delete move to a header button).
+*Tests:* days scoped to their program, ordering and reordering, cascade with the program, deleting a day keeps its sessions.
 *Manual:* add days to each program; they don't leak between programs.
 
 **6. Exercises on a day.** `exercises.ts`, `day/[dayId].tsx`: name field suggesting from `exercise_library` and the program's exercises (shown as "Squat · 5 × 5"), sets, reps, program note. New names go into the library. The same identity can't appear twice in one day.
@@ -130,4 +132,4 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 
 ## Not included
 
-Web, lb units, rest-timer targets or alarms, charts, drag-to-reorder, cloud sync, import-merge, a full colour picker, screen-level UI tests.
+Web, lb units, rest-timer targets or alarms, charts, cloud sync, import-merge, a full colour picker, screen-level UI tests.

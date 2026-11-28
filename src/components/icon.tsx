@@ -12,6 +12,7 @@ const names = {
   chevron: { ios: 'chevron.right', android: 'chevron_right' },
   close: { ios: 'xmark', android: 'close' },
   edit: { ios: 'pencil', android: 'edit' },
+  grip: { ios: 'line.3.horizontal', android: 'drag_indicator' },
   more: { ios: 'ellipsis', android: 'more_horiz' },
 } satisfies Record<string, SymbolViewProps['name']>;
 

@@ -5,8 +5,8 @@ import {
   deleteTrainingDay,
   getTrainingDay,
   listTrainingDays,
-  moveTrainingDay,
   renameTrainingDay,
+  reorderTrainingDays,
 } from '../src/db/training-days';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
@@ -104,96 +104,54 @@ describe('training days', () => {
     ]);
   });
 
-  it('moves a day up', async () => {
+  it('saves a new order of the days', async () => {
     const db = await openMigratedDatabase();
     const programId = await createProgram(db, 'Strength');
-    await createTrainingDay(db, programId, 'Day A');
-    await createTrainingDay(db, programId, 'Day B');
+    const dayAId = await createTrainingDay(db, programId, 'Day A');
+    const dayBId = await createTrainingDay(db, programId, 'Day B');
     const dayCId = await createTrainingDay(db, programId, 'Day C');
 
-    await moveTrainingDay(db, dayCId, 'up');
+    await reorderTrainingDays(db, programId, [dayCId, dayAId, dayBId]);
 
     const days = await listTrainingDays(db, programId);
     expect(days.map((day) => [day.name, day.position])).toEqual([
-      ['Day A', 0],
-      ['Day C', 1],
+      ['Day C', 0],
+      ['Day A', 1],
       ['Day B', 2],
     ]);
   });
 
-  it('moves a day down', async () => {
+  it('reorders the days left after one was deleted', async () => {
     const db = await openMigratedDatabase();
     const programId = await createProgram(db, 'Strength');
     const dayAId = await createTrainingDay(db, programId, 'Day A');
-    await createTrainingDay(db, programId, 'Day B');
-    await createTrainingDay(db, programId, 'Day C');
-
-    await moveTrainingDay(db, dayAId, 'down');
-
-    const days = await listTrainingDays(db, programId);
-    expect(days.map((day) => [day.name, day.position])).toEqual([
-      ['Day B', 0],
-      ['Day A', 1],
-      ['Day C', 2],
-    ]);
-  });
-
-  it('does nothing when moving the first day up or the last day down', async () => {
-    const db = await openMigratedDatabase();
-    const programId = await createProgram(db, 'Strength');
-    const firstId = await createTrainingDay(db, programId, 'Day A');
-    await createTrainingDay(db, programId, 'Day B');
-    const lastId = await createTrainingDay(db, programId, 'Day C');
-    const before = await listTrainingDays(db, programId);
-
-    await moveTrainingDay(db, firstId, 'up');
-    await moveTrainingDay(db, lastId, 'down');
-
-    expect(await listTrainingDays(db, programId)).toEqual(before);
-  });
-
-  it('moves a day past the gap left by a deleted day', async () => {
-    const db = await openMigratedDatabase();
-    const programId = await createProgram(db, 'Strength');
-    await createTrainingDay(db, programId, 'Day A');
     const dayBId = await createTrainingDay(db, programId, 'Day B');
     const dayCId = await createTrainingDay(db, programId, 'Day C');
     await deleteTrainingDay(db, dayBId);
 
-    await moveTrainingDay(db, dayCId, 'up');
+    await reorderTrainingDays(db, programId, [dayCId, dayAId]);
 
-    expect((await listTrainingDays(db, programId)).map((day) => day.name)).toEqual(['Day C', 'Day A']);
+    const days = await listTrainingDays(db, programId);
+    expect(days.map((day) => [day.name, day.position])).toEqual([
+      ['Day C', 0],
+      ['Day A', 1],
+    ]);
   });
 
-  it('leaves the days of other programs alone when moving', async () => {
+  it('leaves the days of other programs alone when reordering, even if their ids are passed', async () => {
     const db = await openMigratedDatabase();
     const strengthId = await createProgram(db, 'Strength');
     const travelId = await createProgram(db, 'Travel');
-    await createTrainingDay(db, strengthId, 'Push');
-    await createTrainingDay(db, travelId, 'Hotel gym');
-    await createTrainingDay(db, travelId, 'Bands');
-    await createTrainingDay(db, travelId, 'Walk');
+    const pushId = await createTrainingDay(db, strengthId, 'Push');
+    const hotelGymId = await createTrainingDay(db, travelId, 'Hotel gym');
+    const bandsId = await createTrainingDay(db, travelId, 'Bands');
     const pullId = await createTrainingDay(db, strengthId, 'Pull');
     const travelBefore = await listTrainingDays(db, travelId);
 
-    await moveTrainingDay(db, pullId, 'down');
-    await moveTrainingDay(db, pullId, 'up');
+    await reorderTrainingDays(db, strengthId, [bandsId, pullId, 999, hotelGymId, pushId]);
 
     expect((await listTrainingDays(db, strengthId)).map((day) => day.name)).toEqual(['Pull', 'Push']);
     expect(await listTrainingDays(db, travelId)).toEqual(travelBefore);
-  });
-
-  it('does nothing when moving a day that does not exist', async () => {
-    const db = await openMigratedDatabase();
-    const programId = await createProgram(db, 'Strength');
-    await createTrainingDay(db, programId, 'Day A');
-    await createTrainingDay(db, programId, 'Day B');
-    const before = await listTrainingDays(db, programId);
-
-    await moveTrainingDay(db, 999, 'up');
-    await moveTrainingDay(db, 999, 'down');
-
-    expect(await listTrainingDays(db, programId)).toEqual(before);
   });
 
   it('deletes the days of a deleted program', async () => {

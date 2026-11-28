@@ -98,7 +98,7 @@ Use the fixed **Create program** footer on populated lists. An empty list presen
 
 ### Program · `/program/[programId]`
 
-Keep **Edit** in the native header. Start content with the active marker when applicable, then the complete program name. “Training days” introduces the ordered rows. Each ellipsis offers Rename, Move up, Move down and Delete. Disable boundary moves. Confirm that deleting a day preserves past workouts. New days append at the end.
+Keep **Edit** in the native header. Start content with the active marker when applicable, then the complete program name. “Training days” introduces the ordered rows. Each ellipsis offers Rename and Delete. Reorder by dragging the muted grip at the end of a row, after More, in its own 48-point target; show it when there are two or more days. A short hold lifts the row onto tint, the rows make room as it moves, and the new order saves once, on drop. If saving fails, an alert says why and the row moves back. Screen readers can't drag, so the day name carries Move up and Move down actions, with no visible buttons and no move past either end. Confirm that deleting a day preserves past workouts. New days append at the end.
 
 **Add day** lives in the footer, or in “Add your first training day.” when empty. A missing program offers **View programs**. Once the day editor exists, make the name open it and give it a chevron. Keep More a separate target.
 
@@ -110,7 +110,7 @@ On Edit program, put **Delete program** below a rule. Confirm loss of that progr
 
 ## 5. Day editor · `/day/[dayId]`
 
-Use the program detail layout with the day name as title. Each ruled placement has an ordinal, a wrapping exercise name, the suggestion (for example, “4 × 10”), and the placement's program note in muted metadata. **Add exercise** is the footer action. When empty, put it below “No exercises in this day.” Tap a name to edit. More offers Move up, Move down and Remove. Confirm removal from this day and preservation of history.
+Use the program detail layout with the day name as title. Each ruled placement has an ordinal, a wrapping exercise name, the suggestion (for example, “4 × 10”), and the placement's program note in muted metadata. **Add exercise** is the footer action. When empty, put it below “No exercises in this day.” Tap a name to edit. More offers Remove. Reorder placements by the grip, as on the program page, with the same Move up and Move down actions for screen readers. Confirm removal from this day and preservation of history.
 
 The form order is Name, matching suggestions, Suggested sets, Suggested reps, Program note, Save. Use field and modal classes above. Suggestions are `min-h-12 border-b border-rule py-3` pressable rows. Offer seeded library names and existing exercises in this program. Show existing prescriptions as “Squat · 5 × 5”. A new name joins the library. Sets take a positive integer and reps accept text such as `10` or `8-12`.
 
