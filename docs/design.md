@@ -64,7 +64,7 @@ Sheet corners are 20 points and control corners 14. Use 48-point controls wherev
 
 ### Home · `/`
 
-The top right has the calculator and one three-dot menu with **Programs**, **Theme**, **Skip day** and **Delete day**. Below it are the program's name as the page title, which opens program detail, then the next day's name one size smaller (`text-row font-semibold`; owner, 29-12-2026: the program leads the day) and its exercises (owner, 28-11-2026: only the next workout). Add **Settings** to the menu when its route exists.
+The top right has the calculator and one three-dot menu with **Programs**, **Theme**, **Backup**, **Skip day** and **Delete day**. Below it are the program's name as the page title, which opens program detail, then the next day's name one size smaller (`text-row font-semibold`; owner, 29-12-2026: the program leads the day) and its exercises (owner, 28-11-2026: only the next workout).
 
 | State | Content |
 |---|---|
@@ -130,10 +130,10 @@ Every exercise is a page, and swiping sideways moves between them; there are no 
 
 **Skip and finish.** **Skip** sits in the footer beside Finish (owner, 28-11-2026). Confirm it by name, keep already saved sets and notes, record the skip, then advance; the last exercise shows its skipped page instead. Revisiting a skipped exercise shows **Exercise skipped**, **Undo skip** and history, and later history shows **Skipped** for that session. Skip day is in a session-level More menu. Give it a labelled 48-point target and a dismissible, scrolling sheet with the full action names and Cancel. Confirm Skip day by name, retain saved work, mark the session skipped and advance the rotation. **Finish** has no confirmation dialog, because it went unread (owner, 28-12-2026). While a set is neither entered nor skipped, Finish goes to the first such exercise, colours the missing fields red and shows “Enter these or skip them.” with **Skip these sets**, or **Skip exercise** when it has no sets. Skipping moves on to the next exercise with something missing. With nothing missing, Finish ends the workout at once. Back returns to Home with the session available to resume.
 
-## 7. Settings · `/settings`
+## 7. Backup · `/backup`
 
-Use a wrapping “Settings” title. The theme switch is on Home, so this page only holds data.
+Opened with **Backup** in Home's three-dot menu. The title, one line on why to export, **Export data** as the main action, a line that importing replaces everything, and **Import data** as the secondary one.
 
-**Data** has separate **Export data** and **Import data** rows. Export shares one JSON file with `schemaVersion` and every database table, including the exercise library. An empty database can be exported. Theme preferences belong to the device and stay out of the backup.
+Export writes one JSON file with `schemaVersion` and every table, including the exercise library, straight to the Downloads folder on Android and says “Saved to Downloads” with the file's name (owner, 29-12-2026: no choosing where). iPhones, and phones that refuse, get the share sheet. An empty app can be exported. The theme belongs to the device and stays out.
 
-For import, choose a file, validate its schema and references, then show program and session counts. Explain replacement of all local workout data and offer the chance to export first. Ask **Replace all data?** with Cancel and **Replace data**. Replace in one transaction. An invalid file shows a readable error and leaves existing records intact.
+Import opens the phone's file picker, with every file selectable, then asks **Replace all data?** with the programs and workouts in the backup and in the app now, Cancel and **Replace data**. Everything is replaced in one transaction. A file that is not a backup, comes from another version or holds damaged data shows why and changes nothing. Afterwards Home shows “Backup restored”.

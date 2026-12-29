@@ -18,7 +18,8 @@ A client-only Expo SDK 58 app (expo-router, React 19.3, RN 0.88, NativeWind 4 / 
 | 7. Session logic, Include body weight switch | Done, committed |
 | 8. Workout screens | Done; owner approved it on a phone (29-12-2026) |
 | 10. Themes, quieter look | Done; owner approved it on a phone (29-12-2026) |
-| 9, 11–13 | Not started |
+| 11–12. Export and import | Done; export checked on a phone (29-12-2026) |
+| 9, 13 | Not started |
 
 Lint, typecheck and all 149 tests pass. The owner approved the workout screens and the quieter look on 29-12-2026.
 
@@ -86,8 +87,8 @@ Schema in `src/db/migrate-database.ts`, row types in `src/db/entities.ts`. `fore
 
 ## Code layout
 
-- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts`, `training-days.ts`, `exercises.ts` and `workout-sessions.ts` done; `backup.ts` to come). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
-- `src/app/`: `_layout.tsx` (`GestureHandlerRootView`, theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `day/[dayId].tsx` (day editor), `edit-program.tsx`, `edit-day.tsx` and `edit-exercise.tsx` (modals), `start-session.tsx` (body-weight modal for Start and Skip day) and `session/[sessionId].tsx` (workout). To come: `settings.tsx`.
+- `src/db/`: `migrate-database.ts`, `entities.ts`, and one file of plain async functions per area taking `db` first (`programs.ts`, `training-days.ts`, `exercises.ts` and `workout-sessions.ts` done; and `backup.ts`). Only `execAsync`, `runAsync`, `getAllAsync`, `getFirstAsync`, `withTransactionAsync`, with **array** params (the test helper only supports that form).
+- `src/app/`: `_layout.tsx` (`GestureHandlerRootView`, theme variables, `SQLiteProvider`, `Stack`), `index.tsx` (home), `programs.tsx`, `program/[programId].tsx`, `day/[dayId].tsx` (day editor), `edit-program.tsx`, `edit-day.tsx` and `edit-exercise.tsx` (modals), `start-session.tsx` (body-weight modal for Start and Skip day) and `session/[sessionId].tsx` (workout). `backup.tsx` exports and imports all data.
 - The session uses `src/components/workout-set.tsx` for editable rows, `workout-history.tsx` for history and saved results, and `more-menu.tsx` for workout actions. `day-footer.tsx` is the footer of Home and the day screen: the day's Actions sheet (also `more-menu.tsx`) and Start or Resume. `src/workout-values.ts` reads decimal kg. `src/calculator.ts` holds the calculator's math and keys, and `src/components/calculator.tsx` its header icon and sheet. `src/db/write-session.ts` orders session writes and guarded placement changes on the same connection.
 - `src/components/`: `button.tsx`, `text-field.tsx`, `empty-state.tsx`, `icon.tsx` (SF / Material symbols and icon buttons), `log-list.tsx` (day and placement rows, active label, the add plus), `reorder-list.tsx` (drag-and-drop rows with the screen-reader move actions and an optional trash icon per row), `detail-heading.tsx` and `name-fields.tsx` (inline rename and guarded name submission), `delete-action.tsx` (the shared native delete confirmation and the trash icon button on Programs rows), `name-form.tsx` (modal form shell, keyboard-aware), `theme-sheet.tsx` (the Light, Dark and System sheet). `src/hooks/use-focused-data.ts` reloads screen data on focus (pass a stable loader). `src/prescription.ts` prints "4 × 10" and its screen-reader wording.
 - **Drag and drop:** `react-native-sortables` (`Sortable.Grid` with `customHandle`, a `Sortable.Handle` around each row's body, and `Sortable.Touchable` for the row tap and for the row trash icon, auto-scrolling inside an `Animated.ScrollView`), the only dependency added for step 6. The trash sits outside both the handle and the row's touchable, so tapping or holding it never opens or lifts the row. It needs no native code of its own, and its optional haptics stay off, so `react-native-haptic-feedback`, an optional dependency npm installs with it, is never loaded.
@@ -149,9 +150,9 @@ Steps 4b–8 describe what was built then; the 27-12-2026 decisions above replac
 **10. Themes. Done** (28-12-2026): Light, Dark and System from the three-dot menu on Home. Quieter look on every screen (29-12-2026), see design.md.
 *Manual:* every screen in both themes; the choice survives a restart; System follows the phone.
 
-**11. Export / import logic.** `backup.ts`: export → import into an empty DB → export again is identical; malformed JSON, wrong `schemaVersion` and broken references are rejected with existing data untouched.
+**11. Export / import logic. Done.** `src/db/backup.ts`: export → import into another database → export again is identical; other files, another `schemaVersion`, damaged values and broken references are rejected with existing data untouched. Backups are not migrated, so the next schema migration must teach `parseBackup` to read version 4.
 
-**12. Export / import screen.** `npx expo install expo-sharing expo-document-picker` (PowerShell form: `npx expo install <pkg> "--" --dev` only for dev deps). Export: `new File(Paths.cache, name)` → `write` → `Sharing.shareAsync`. Import: `DocumentPicker.getDocumentAsync({ type: 'application/json' })` → `new File(uri).text()` → `parseBackup` → confirm → `importAllData`.
+**12. Export / import screen. Done; export checked on a phone.** `src/app/backup.tsx`, from Home's menu. The file goes to Downloads, or through `expo-sharing` where that isn't possible; `File.pickFileAsync` from `expo-file-system` picks it, so `expo-document-picker` isn't needed.
 
 **13. Cleanup.** Delete unused starter files (`explore.tsx`, `hint-row`, `web-badge`, `external-link`, `collapsible`, `app-tabs`, `animated-icon` if unused, `themed-*` and `Colors` in `constants/theme.ts`, tab icons, `reset-project`), update `README.md`.
 

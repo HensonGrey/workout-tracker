@@ -54,6 +54,7 @@ export default function HomeScreen() {
   const menu = [
     { label: 'Programs', onPress: () => router.push('/programs') },
     { label: 'Theme', onPress: themeSheet.show },
+    { label: 'Backup', onPress: () => router.push('/backup') },
   ];
 
   return (

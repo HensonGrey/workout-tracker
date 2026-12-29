@@ -6,7 +6,7 @@ An APK is Android only. An iPhone can't install one.
 
 ## Short version
 
-1. Decide what happens to the workouts already logged in Expo Go (see the next section).
+1. Export the workouts already logged in Expo Go (see the next section).
 2. Add an app ID to `app.json` and create `eas.json`.
 3. Build the APK on Expo's servers with a free Expo account.
 4. Attach the APK to a GitHub Release, and install it from there on the phone.
@@ -15,14 +15,14 @@ The app doesn't need the PC or a dev server once it's installed. All data stays 
 
 ## Before the first build
 
-### Workouts in Expo Go don't carry over
+### Move the workouts over from Expo Go
 
-The APK is a separate app with its own empty database. Workouts logged in Expo Go stay in Expo Go, and there is no way to move them yet. Pick one:
+The APK is a separate app with its own empty database. To keep what you logged in Expo Go:
 
-- **Start fresh** in the APK. Nothing to build.
-- **Build export and import first** (steps 11 and 12 in [plan.md](plan.md)), then export from Expo Go and import into the APK. This also gives you a backup if the phone is lost or the app is uninstalled.
+1. In Expo Go, open the app, then the three-dot menu on Home, **Backup**, **Export data**. The file is saved to the phone's Downloads folder.
+2. In the installed app, open **Backup**, **Import data**, and pick that file.
 
-Recommended: export and import first, if the logged workouts matter.
+Build the APK from the same version of the code that made the backup: a backup only opens in an app with the same database version. Keep the file out of this repo, which is public.
 
 ### Choose the app ID, once
 
@@ -77,7 +77,7 @@ The first run asks to create the project on Expo, which adds a project ID to `ap
 
 ### Back up the signing key
 
-Android only installs an update signed with the same key as the installed app. If the key is lost, the only way forward is to uninstall, which deletes the workouts.
+Android only installs an update signed with the same key as the installed app. If the key is lost, the only way forward is to uninstall, which deletes the workouts unless you exported them.
 
 Expo stores the key. Download a copy too:
 
