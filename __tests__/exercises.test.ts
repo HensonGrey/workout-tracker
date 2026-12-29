@@ -1,18 +1,11 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import {
-  addExerciseToDay,
-  getDayExercise,
-  getExerciseSuggestions,
-  listDayExercises,
-  removeExerciseFromDay,
-  reorderDayExercises,
-  updateDayExercise,
-} from '../src/db/exercises';
+import { getExerciseSuggestions, listDayExercises, saveDayExercises } from '../src/db/exercises';
 import { migrateDatabase } from '../src/db/migrate-database';
 import { createProgram } from '../src/db/programs';
 import { createTrainingDay } from '../src/db/training-days';
 import { finishWorkoutSession, startWorkoutSession } from '../src/db/workout-sessions';
+import { addExerciseToDay, getDayExercise, removeExerciseFromDay, updateDayExercise } from '../test-utils/day-exercises';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
 const SETS_ERROR = 'Sets must be a whole number of at least 1.';
@@ -348,18 +341,10 @@ describe('exercises on a day', () => {
     expect(await listLibraryNames(db)).toEqual(libraryBefore);
   });
 
-  it('reports a missing training day, or an exercise that is not on the day', async () => {
+  it('reports a missing training day', async () => {
     const db = await openMigratedDatabase();
-    const { dayIds: [dayAId, dayBId] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
-    const dipsId = await addExerciseToDay(db, dayAId, input('Dips', 4, '10'));
-
     await expect(addExerciseToDay(db, 999, input('Zercher Squat', 3, '8'))).rejects.toThrow('Training day not found.');
-    await expect(updateDayExercise(db, 999, dipsId, input('Dips', 3, '10'))).rejects.toThrow('Training day not found.');
-    await expect(updateDayExercise(db, dayBId, dipsId, input('Dips', 3, '10'))).rejects.toThrow(
-      'Exercise not found on this day.',
-    );
-
-    expect(await db.getAllAsync('SELECT id FROM exercise')).toEqual([{ id: dipsId }]);
+    expect(await countRows(db, 'exercise')).toBe(0);
   });
 
   it('lists the exercises of a day in order, adding new ones at the end', async () => {
@@ -374,8 +359,8 @@ describe('exercises on a day', () => {
 
     expect((await listDayExercises(db, dayAId)).map((exercise) => [exercise.name, exercise.position])).toEqual([
       ['Squat', 0],
-      ['Barbell Row', 2],
-      ['Dips', 3],
+      ['Barbell Row', 1],
+      ['Dips', 2],
     ]);
     expect((await listDayExercises(db, dayBId)).map((exercise) => [exercise.name, exercise.position])).toEqual([
       ['Deadlift', 0],
@@ -383,54 +368,35 @@ describe('exercises on a day', () => {
     expect(await listDayExercises(db, 999)).toEqual([]);
   });
 
-  it('gets one placement, or null when the exercise is not on that day', async () => {
+  it('saves added, changed, removed and reordered exercises together, or none of them', async () => {
     const db = await openMigratedDatabase();
-    const { dayIds: [dayAId, dayBId] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
-    await addExerciseToDay(db, dayAId, input('Squat', 5, '5'));
-    const dipsId = await addExerciseToDay(db, dayAId, input('Dips', 4, '10', '@90%'));
-
-    expect(await getDayExercise(db, dayAId, dipsId)).toEqual({
-      id: dipsId,
-      name: 'Dips',
-      nameKey: 'dips',
-      sets: 4,
-      reps: '10',
-      position: 1,
-      notes: '@90%',
-    });
-    expect(await getDayExercise(db, dayBId, dipsId)).toBeNull();
-    expect(await getDayExercise(db, dayAId, 999)).toBeNull();
-  });
-
-  it('saves a new order of the exercises of a day', async () => {
-    const db = await openMigratedDatabase();
-    const { dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+    const { programId, dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
     const squatId = await addExerciseToDay(db, dayId, input('Squat', 5, '5'));
     const benchId = await addExerciseToDay(db, dayId, input('Bench Press', 5, '5'));
     const rowId = await addExerciseToDay(db, dayId, input('Barbell Row', 5, '5'));
+    await logSet(db, programId, dayId, benchId);
+    const before = await listDayExercises(db, dayId);
 
-    await reorderDayExercises(db, dayId, [rowId, squatId, benchId]);
+    const draft = [{ ...input('Barbell Row', 4, '8'), id: rowId }, { ...input('Dips', 3, '10'), id: -1 }, { ...input('Squat', 5, '5'), id: squatId }];
+    await expect(saveDayExercises(db, dayId, [...draft, { ...input('squat', 1, '1'), id: -2 }])).rejects.toThrow(DUPLICATE_ERROR);
+    expect(await listDayExercises(db, dayId)).toEqual(before);
 
-    expect((await listDayExercises(db, dayId)).map((exercise) => [exercise.name, exercise.position])).toEqual([
-      ['Barbell Row', 0],
-      ['Squat', 1],
-      ['Bench Press', 2],
+    await saveDayExercises(db, dayId, draft);
+    expect((await listDayExercises(db, dayId)).map(({ name, position, sets }) => [name, position, sets])).toEqual([
+      ['Barbell Row', 0, 4], ['Dips', 1, 3], ['Squat', 2, 5],
     ]);
+    expect(await db.getFirstAsync('SELECT name FROM exercise WHERE id = ?', [benchId])).toEqual({ name: 'Bench Press' });
   });
 
-  it('ignores ids that are not on the day when reordering', async () => {
+  it('undoes the whole save when a removed exercise is in a running workout', async () => {
     const db = await openMigratedDatabase();
-    const { dayIds: [dayAId, dayBId] } = await createProgramWithDays(db, 'Strength', ['Day A', 'Day B']);
-    const squatId = await addExerciseToDay(db, dayAId, input('Squat', 5, '5'));
-    const benchId = await addExerciseToDay(db, dayAId, input('Bench Press', 5, '5'));
-    const deadliftId = await addExerciseToDay(db, dayBId, input('Deadlift', 1, '5'));
-    await addExerciseToDay(db, dayBId, input('Squat', 5, '5'));
-    const dayBBefore = await listDayExercises(db, dayBId);
-
-    await reorderDayExercises(db, dayAId, [deadliftId, 999, benchId, squatId]);
-
-    expect((await listDayExercises(db, dayAId)).map((exercise) => exercise.name)).toEqual(['Bench Press', 'Squat']);
-    expect(await listDayExercises(db, dayBId)).toEqual(dayBBefore);
+    const { dayIds: [dayId] } = await createProgramWithDays(db, 'Strength', ['Day A']);
+    await addExerciseToDay(db, dayId, input('Squat', 5, '5'));
+    const before = await listDayExercises(db, dayId);
+    await startWorkoutSession(db, dayId, 80);
+    await expect(saveDayExercises(db, dayId, [{ ...input('Dips', 3, '10'), id: -1 }])).rejects.toThrow(workoutError);
+    expect(await listDayExercises(db, dayId)).toEqual(before);
+    expect(await countRows(db, 'exercise')).toBe(1);
   });
 });
 
@@ -442,21 +408,21 @@ describe('exercise suggestions', () => {
   }
 
   it('matches regardless of case, spaces and hyphens, also outside A to Z', async () => {
-    const { db, dayA, dayB } = await setupDay();
+    const { db, dayB } = await setupDay();
     await addExerciseToDay(db, dayB, input('Клек', 5, '5'));
 
-    expect(await getExerciseSuggestions(db, ' КЛЕ ', dayA)).toEqual(['Клек']);
-    expect(await getExerciseSuggestions(db, 'bench   PRES', dayA)).toContain('Bench Press');
-    expect(await getExerciseSuggestions(db, 'pull u', dayA)).toEqual(['Pull-Up']);
+    expect(await getExerciseSuggestions(db, ' КЛЕ ', [])).toEqual(['Клек']);
+    expect(await getExerciseSuggestions(db, 'bench   PRES', [])).toContain('Bench Press');
+    expect(await getExerciseSuggestions(db, 'pull u', [])).toEqual(['Pull-Up']);
   });
 
   it('lists at most five names, those that start with the query first and then alphabetically', async () => {
-    const { db, dayA, dayB } = await setupDay();
+    const { db, dayB } = await setupDay();
     for (const name of ['Box Zercher', 'zercher squat', 'Anderson Zercher', 'Zercher Hold', 'Zercher Carry', 'Pin Zercher']) {
       await addExerciseToDay(db, dayB, input(name, 3, '8'));
     }
 
-    expect(await getExerciseSuggestions(db, 'zer', dayA)).toEqual([
+    expect(await getExerciseSuggestions(db, 'zer', [])).toEqual([
       'Zercher Carry', 'Zercher Hold', 'zercher squat', 'Anderson Zercher', 'Box Zercher',
     ]);
   });
@@ -466,18 +432,19 @@ describe('exercise suggestions', () => {
     for (const name of ['Zercher A', 'Zercher B', 'Zercher C', 'Zercher D', 'Zercher E']) {
       await addExerciseToDay(db, dayA, input(name, 3, '8'));
     }
+    const taken = (await listDayExercises(db, dayA)).map(({ name }) => name);
     const other = await createProgramWithDays(db, 'Travel', ['Hotel gym']);
     await addExerciseToDay(db, other.dayIds[0], input('Zercher F', 3, '8'));
 
-    expect(await getExerciseSuggestions(db, 'zercher', dayA)).toEqual(['Zercher F']);
-    expect(await getExerciseSuggestions(db, 'zercher f', dayA)).toEqual([]);
+    expect(await getExerciseSuggestions(db, 'zercher', taken)).toEqual(['Zercher F']);
+    expect(await getExerciseSuggestions(db, 'zercher f', taken)).toEqual([]);
   });
 
   it('matches % and _ literally, and suggests nothing until a name is typed', async () => {
-    const { db, dayA, dayB } = await setupDay();
+    const { db, dayB } = await setupDay();
     await addExerciseToDay(db, dayB, input('Bench Press 90%', 1, '3'));
 
-    expect(await getExerciseSuggestions(db, '%', dayA)).toEqual(['Bench Press 90%']);
-    for (const query of ['_', '', '   ']) expect(await getExerciseSuggestions(db, query, dayA)).toEqual([]);
+    expect(await getExerciseSuggestions(db, '%', [])).toEqual(['Bench Press 90%']);
+    for (const query of ['_', '', '   ']) expect(await getExerciseSuggestions(db, query, [])).toEqual([]);
   });
 });

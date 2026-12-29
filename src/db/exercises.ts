@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { type LibraryExercise, type TrainingDay, type TrainingDayExercise, type Exercise, WorkoutSessionStatus } from './entities';
+import { type LibraryExercise, type TrainingDayExercise, type Exercise, WorkoutSessionStatus } from './entities';
 import { requireName } from './programs';
 import { getTrainingDay } from './training-days';
 import { writeSession } from './write-session';
@@ -9,6 +9,9 @@ import { writeSession } from './write-session';
 export type DayExercise = Exercise & Pick<TrainingDayExercise, 'position' | 'sets' | 'reps' | 'notes'>;
 
 export type ExerciseInput = Pick<DayExercise, 'name' | 'sets' | 'reps' | 'notes'>;
+
+/** A row of a day being edited; an `id` that is not on the stored day marks a new exercise. */
+export type DraftExercise = ExerciseInput & { id: number };
 
 const SUGGESTION_LIMIT = 5;
 
@@ -26,7 +29,8 @@ function normalizeReps(reps: string): string {
   return collapseSpaces(reps).replace(/\s*[-–—]\s*/g, '-');
 }
 
-function normalizeInput(input: ExerciseInput): ExerciseInput {
+/** Returns the exercise as it will be saved, or throws what is wrong with it; `others` are the rest of the day. */
+export function checkExercise(input: ExerciseInput, others: Pick<Exercise, 'name'>[]): ExerciseInput {
   const name = requireName(collapseSpaces(input.name));
   if (!normalizeExerciseName(name)) throw new Error('Name is required.');
   if (!Number.isSafeInteger(input.sets) || input.sets < 1) {
@@ -34,7 +38,8 @@ function normalizeInput(input: ExerciseInput): ExerciseInput {
   }
   const reps = normalizeReps(input.reps);
   if (!reps) throw new Error('Reps are required.');
-  return { ...input, name, reps, notes: input.notes.trim() };
+  if (others.some((other) => isSameName(other.name, name))) throw new Error('This exercise is already on this day.');
+  return { name, sets: input.sets, reps, notes: input.notes.trim() };
 }
 
 /** What tells exercises apart: the name without case, spaces or hyphens, so "Pull-Up", "pull up" and "PullUp" are one. */
@@ -46,28 +51,18 @@ export function isSameName(a: string, b: string): boolean {
   return normalizeExerciseName(a) === normalizeExerciseName(b);
 }
 
-async function requireTrainingDay(db: SQLiteDatabase, trainingDayId: number): Promise<TrainingDay> {
-  const day = await getTrainingDay(db, trainingDayId);
-  if (!day) throw new Error('Training day not found.');
-  return day;
-}
-
 async function addToLibrary(db: SQLiteDatabase, name: string): Promise<void> {
   const library = await db.getAllAsync<Pick<LibraryExercise, 'name'>>('SELECT name FROM exercise_library');
   if (library.some((entry) => isSameName(entry.name, name))) return;
   await db.runAsync('INSERT INTO exercise_library (name) VALUES (?)', [name]);
 }
 
-async function findOrCreateExerciseForDay(db: SQLiteDatabase, day: TrainingDay, name: string): Promise<number> {
+async function findOrCreateExercise(db: SQLiteDatabase, name: string): Promise<number> {
   await addToLibrary(db, name);
   const nameKey = normalizeExerciseName(name);
   const existing = await db.getFirstAsync<Pick<Exercise, 'id'>>('SELECT id FROM exercise WHERE nameKey = ?', [nameKey]);
-  if (existing) {
-    if (await getDayExercise(db, day.id, existing.id)) throw new Error('This exercise is already on this day.');
-    return existing.id;
-  }
-  const result = await db.runAsync('INSERT INTO exercise (name, nameKey) VALUES (?, ?)', [name, nameKey]);
-  return result.lastInsertRowId;
+  if (existing) return existing.id;
+  return (await db.runAsync('INSERT INTO exercise (name, nameKey) VALUES (?, ?)', [name, nameKey])).lastInsertRowId;
 }
 
 // Unused exercises are deleted so a typo's spelling isn't reused later, while any with history stay.
@@ -88,42 +83,6 @@ export async function listDayExercises(db: SQLiteDatabase, trainingDayId: number
   );
 }
 
-export async function getDayExercise(
-  db: SQLiteDatabase,
-  trainingDayId: number,
-  exerciseId: number,
-): Promise<DayExercise | null> {
-  return db.getFirstAsync<DayExercise>(
-    `${SELECT_DAY_EXERCISES} WHERE placement.trainingDayId = ? AND placement.exerciseId = ?`,
-    [trainingDayId, exerciseId],
-  );
-}
-
-export async function addExerciseToDay(
-  db: SQLiteDatabase,
-  trainingDayId: number,
-  input: ExerciseInput,
-): Promise<number> {
-  const values = normalizeInput(input);
-  let exerciseId = 0;
-  await db.withTransactionAsync(async () => {
-    const day = await requireTrainingDay(db, trainingDayId);
-    exerciseId = await findOrCreateExerciseForDay(db, day, values.name);
-    await db.runAsync(
-      `INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, sets, reps, notes) VALUES (
-        ?,
-        ?,
-        (SELECT COALESCE(MAX(position) + 1, 0) FROM training_day_exercise WHERE trainingDayId = ?),
-        ?,
-        ?,
-        ?
-      )`,
-      [trainingDayId, exerciseId, trainingDayId, values.sets, values.reps, values.notes],
-    );
-  });
-  return exerciseId;
-}
-
 export const WORKOUT_EXERCISE_LOCK = 'Finish or skip this workout before removing the exercise or changing its name.';
 
 async function guardWorkoutExercise(db: SQLiteDatabase, dayId: number, exerciseId: number, sharedRename = false) {
@@ -136,77 +95,52 @@ async function guardWorkoutExercise(db: SQLiteDatabase, dayId: number, exerciseI
   if (running) throw new Error(WORKOUT_EXERCISE_LOCK);
 }
 
-/** Returns the placement's exercise id, which changes with the name because it defines the exercise. */
-export async function updateDayExercise(
-  db: SQLiteDatabase,
-  trainingDayId: number,
-  exerciseId: number,
-  input: ExerciseInput,
-): Promise<number> {
-  const values = normalizeInput(input);
-  let placedId = exerciseId;
+/** Replaces the day's exercises with `draft`, in that order. A changed name points the row at another exercise. */
+export async function saveDayExercises(db: SQLiteDatabase, trainingDayId: number, draft: DraftExercise[]): Promise<void> {
+  const rows = draft.map((row, index) => ({ ...checkExercise(row, draft.slice(0, index)), id: row.id }));
   await writeSession(db, () => db.withTransactionAsync(async () => {
-    const day = await requireTrainingDay(db, trainingDayId);
-    const current = await getDayExercise(db, trainingDayId, exerciseId);
-    if (!current) throw new Error('Exercise not found on this day.');
-    const same = isSameName(current.name, values.name);
-    if (current.name !== values.name) await guardWorkoutExercise(db, trainingDayId, exerciseId, same);
-    if (!same) {
-      placedId = await findOrCreateExerciseForDay(db, day, values.name);
-    } else if (current.name !== values.name) {
+    if (!(await getTrainingDay(db, trainingDayId))) throw new Error('Training day not found.');
+    const current = await listDayExercises(db, trainingDayId);
+    const placedIds: number[] = [];
+    for (const row of rows) {
+      const stored = current.find(({ id }) => id === row.id);
+      if (!stored || !isSameName(stored.name, row.name)) {
+        placedIds.push(await findOrCreateExercise(db, row.name));
+        continue;
+      }
+      placedIds.push(stored.id);
+      if (stored.name === row.name) continue;
       // Still the same exercise, so another spelling renames it on every day that uses it.
-      await db.runAsync('UPDATE exercise SET name = ? WHERE id = ?', [values.name, exerciseId]);
+      await guardWorkoutExercise(db, trainingDayId, stored.id, true);
+      await db.runAsync('UPDATE exercise SET name = ? WHERE id = ?', [row.name, stored.id]);
     }
-    await db.runAsync(
-      `UPDATE training_day_exercise SET exerciseId = ?, sets = ?, reps = ?, notes = ?
-        WHERE trainingDayId = ? AND exerciseId = ?`,
-      [placedId, values.sets, values.reps, values.notes, trainingDayId, exerciseId],
-    );
-    await deleteExerciseIfUnused(db, exerciseId);
-  }));
-  return placedId;
-}
-
-export async function removeExerciseFromDay(
-  db: SQLiteDatabase,
-  trainingDayId: number,
-  exerciseId: number,
-): Promise<void> {
-  await writeSession(db, () => db.withTransactionAsync(async () => {
-    await guardWorkoutExercise(db, trainingDayId, exerciseId);
-    const result = await db.runAsync(
-      'DELETE FROM training_day_exercise WHERE trainingDayId = ? AND exerciseId = ?',
-      [trainingDayId, exerciseId],
-    );
-    if (result.changes > 0) await deleteExerciseIfUnused(db, exerciseId);
-  }));
-}
-
-export async function reorderDayExercises(
-  db: SQLiteDatabase,
-  trainingDayId: number,
-  exerciseIds: number[],
-): Promise<void> {
-  await db.withTransactionAsync(async () => {
-    for (const [position, exerciseId] of exerciseIds.entries()) {
+    for (const [position, { sets, reps, notes }] of rows.entries()) {
       await db.runAsync(
-        'UPDATE training_day_exercise SET position = ? WHERE trainingDayId = ? AND exerciseId = ?',
-        [position, trainingDayId, exerciseId],
+        `INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, sets, reps, notes) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (trainingDayId, exerciseId) DO UPDATE SET
+            position = excluded.position, sets = excluded.sets, reps = excluded.reps, notes = excluded.notes`,
+        [trainingDayId, placedIds[position], position, sets, reps, notes],
       );
     }
-  });
+    for (const { id } of current) {
+      if (placedIds.includes(id)) continue;
+      await guardWorkoutExercise(db, trainingDayId, id);
+      await db.runAsync('DELETE FROM training_day_exercise WHERE trainingDayId = ? AND exerciseId = ?', [trainingDayId, id]);
+      await deleteExerciseIfUnused(db, id);
+    }
+  }));
 }
 
-/** Known exercise names that contain the typed text, best matches first, without those already on the day. */
-export async function getExerciseSuggestions(db: SQLiteDatabase, query: string, trainingDayId: number): Promise<string[]> {
+/** Known exercise names that contain the typed text, best matches first, without those in `taken`. */
+export async function getExerciseSuggestions(db: SQLiteDatabase, query: string, taken: string[]): Promise<string[]> {
   const needle = normalizeExerciseName(query);
   if (!needle) return [];
   const library = await db.getAllAsync<Pick<LibraryExercise, 'name'>>('SELECT name FROM exercise_library ORDER BY id');
-  const placed = await listDayExercises(db, trainingDayId);
+  const takenKeys = taken.map(normalizeExerciseName);
   // Matched in JS because LIKE folds only A-Z and treats % and _ as wildcards.
   return library
     .map(({ name }) => ({ name, key: normalizeExerciseName(name) }))
-    .filter(({ key }) => key.includes(needle) && key !== needle && !placed.some((exercise) => exercise.nameKey === key))
+    .filter(({ key }) => key.includes(needle) && key !== needle && !takenKeys.includes(key))
     .sort((a, b) => Number(b.key.startsWith(needle)) - Number(a.key.startsWith(needle)) || a.name.localeCompare(b.name))
     .slice(0, SUGGESTION_LIMIT)
     .map(({ name }) => name);

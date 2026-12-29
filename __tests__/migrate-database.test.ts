@@ -1,8 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { WorkoutSession } from '../src/db/entities';
-import { addExerciseToDay } from '../src/db/exercises';
 import { DATABASE_VERSION, migrateDatabase } from '../src/db/migrate-database';
+import { addExerciseToDay } from '../test-utils/day-exercises';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
 async function openMigratedDatabase(version?: number) {

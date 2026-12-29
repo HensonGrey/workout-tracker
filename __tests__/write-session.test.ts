@@ -1,11 +1,11 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addExerciseToDay } from '../src/db/exercises';
 import { migrateDatabase } from '../src/db/migrate-database';
 import { createProgram } from '../src/db/programs';
 import { createTrainingDay } from '../src/db/training-days';
 import { saveSets, startWorkoutSession } from '../src/db/workout-sessions';
 import { writeSession } from '../src/db/write-session';
+import { addExerciseToDay } from '../test-utils/day-exercises';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
 describe('write session queue', () => {

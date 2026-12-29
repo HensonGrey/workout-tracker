@@ -9,7 +9,7 @@ import { NameForm } from '@/components/name-form';
 import { TextField } from '@/components/text-field';
 import { HistoryHeading, HistoryPanel } from '@/components/workout-history';
 import { WorkoutSessionStatus } from '@/db/entities';
-import { getRecentBodyWeights, skipTrainingDay, startWorkoutSession } from '@/db/workout-sessions';
+import { getPassedDays, getRecentBodyWeights, skipTrainingDay, startWorkoutSession } from '@/db/workout-sessions';
 import { useFocusedData } from '@/hooks/use-focused-data';
 import { parseKg } from '@/workout-values';
 
@@ -29,8 +29,11 @@ export default function StartSessionScreen() {
   const pending = useRef(false);
   const allowExit = usePreventRemove(saving, () => {});
   const { fontScale } = useWindowDimensions();
-  const load = useCallback((database: SQLiteDatabase) => getRecentBodyWeights(database, Number(dayId)), [dayId]);
-  const past = useFocusedData(load).data ?? [];
+  const load = useCallback(async (database: SQLiteDatabase) => {
+    const [past, passed] = await Promise.all([getRecentBodyWeights(database, Number(dayId)), getPassedDays(database, Number(dayId))]);
+    return { past, passed };
+  }, [dayId]);
+  const { past = [], passed = [] } = useFocusedData(load).data ?? {};
 
   async function submit() {
     if (pending.current) return;
@@ -58,7 +61,10 @@ export default function StartSessionScreen() {
 
   return (
     <NameForm title={action} footer={<Button label={action} disabled={saving} onPress={submit} />}>
-      {dayName ? <Text className="-mt-5 text-body text-muted">{dayName}</Text> : null}
+      <View className="-mt-5">
+        {dayName ? <Text className="text-body text-muted">{dayName}</Text> : null}
+        {passed.length ? <Text className="text-body text-text">Also skips {passed.map((day) => day.name).join(', ')}.</Text> : null}
+      </View>
       <TextField
         label="Today's body weight"
         accessibilityLabel="Today's body weight in kilograms"

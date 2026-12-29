@@ -1,13 +1,14 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { type SessionExercise, WorkoutSessionStatus } from '../src/db/entities';
-import { addExerciseToDay, reorderDayExercises } from '../src/db/exercises';
+import { listDayExercises, saveDayExercises } from '../src/db/exercises';
 import { migrateDatabase } from '../src/db/migrate-database';
 import { createProgram } from '../src/db/programs';
 import { createTrainingDay, deleteTrainingDay, renameTrainingDay, reorderTrainingDays } from '../src/db/training-days';
 import {
   finishWorkoutSession,
   getExerciseHistory,
+  getPassedDays,
   getRecentBodyWeights,
   getSessionInProgress,
   getSuggestedNextDay,
@@ -21,6 +22,7 @@ import {
   undoSkipSessionExercise,
 } from '../src/db/workout-sessions';
 import { parseKg } from '../src/workout-values';
+import { addExerciseToDay } from '../test-utils/day-exercises';
 import { logSet } from '../test-utils/log-set';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
@@ -54,6 +56,35 @@ describe('workout sessions', () => {
     expect((await getRecentBodyWeights(db, dayId)).map(({ bodyWeight, status }) => [bodyWeight, status])).toEqual([
       [84, WorkoutSessionStatus.Skipped], [83, WorkoutSessionStatus.Completed], [82, WorkoutSessionStatus.Completed],
     ]);
+  });
+
+  it('records the days before the chosen one as skipped, wrapping around, and moves on from it', async () => {
+    const { db, programId, dayId } = await setup();
+    const second = await createTrainingDay(db, programId, 'Day B');
+    const third = await createTrainingDay(db, programId, 'Day C');
+    await addExerciseToDay(db, third, dips);
+    const listSessions = () => db.getAllAsync('SELECT dayName, status, bodyWeight FROM workout_session ORDER BY id');
+
+    expect((await getPassedDays(db, third)).map(({ id }) => id)).toEqual([dayId, second]);
+    await finishWorkoutSession(db, await startWorkoutSession(db, third, 82));
+    const expected = [
+      { dayName: 'Day A', status: 'skipped', bodyWeight: null },
+      { dayName: 'Day B', status: 'skipped', bodyWeight: null },
+      { dayName: 'Day C', status: 'completed', bodyWeight: 82 },
+    ];
+    expect(await listSessions()).toEqual(expected);
+    expect(await getSuggestedNextDay(db, programId)).toMatchObject({ id: dayId });
+    expect(await getPassedDays(db, dayId)).toEqual([]);
+
+    // Day B has no exercises, so nothing is recorded, not even the skipped Day A.
+    await expect(startWorkoutSession(db, second, 82)).rejects.toThrow('Add an exercise');
+    expect(await listSessions()).toEqual(expected);
+    await skipTrainingDay(db, second, 83);
+    expect((await listSessions()).slice(3)).toEqual([
+      { dayName: 'Day A', status: 'skipped', bodyWeight: null },
+      { dayName: 'Day B', status: 'skipped', bodyWeight: 83 },
+    ]);
+    expect((await getPassedDays(db, second)).map(({ id }) => id)).toEqual([third, dayId]);
   });
 
   it('starts and resumes a workout with the recorded day name and body weight', async () => {
@@ -151,7 +182,7 @@ describe('workout sessions', () => {
     await logSet(db, previous, exerciseId, { weight: 10, reps: 3 });
     await finishWorkoutSession(db, previous);
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    await reorderDayExercises(db, dayId, [squat, exerciseId]);
+    await saveDayExercises(db, dayId, (await listDayExercises(db, dayId)).reverse());
     await logSet(db, sessionId, exerciseId, set);
     await logSet(db, sessionId, exerciseId, { weight: 22, reps: 8 });
     await saveSessionNote(db, sessionId, exerciseId, 'Felt good');

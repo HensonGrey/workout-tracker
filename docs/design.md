@@ -1,6 +1,6 @@
 # Training log
 
-The app is quiet (owner, 29-12-2026: the earlier look was “too loud”, with many things competing for attention). A plain page, one sans serif, and no cards, artwork, row numbers or coloured panels. Emphasis is spent on one thing per screen: the name at the top and the single green action. Before adding a colour, weight, border or box, remove one.
+The app is quiet (owner, 29-12-2026: the earlier look was “too loud”, with many things competing for attention). A plain page, one sans serif, no artwork and no coloured panels. The program and day pages are the exception to plain rows: their days and exercises are numbered grey cards, because plain text there read as bland and not as something to tap (owner, 29-12-2026). Emphasis is spent on one thing per screen: the name at the top and the single green action. Before adding a colour, weight, border or box, remove one.
 
 ## 1. Color and appearance
 
@@ -19,9 +19,9 @@ Use these hex values in the theme palette. At the root, convert each to space-se
 | `on-accent` | `#FFFFFF` | `#12291B` |
 | `danger` | `#B3363A` | `#FFB0AB` |
 
-- **Background** is every page, sheet and dialog. **Surface** is the soft grey of input fields, secondary buttons, the add circle and the history panel. **Tint** marks a pressed or dragged row.
-- **Rule** is used only around and inside history and under name suggestions. **Text** is ink, **muted** is secondary text and icons, **outline** is placeholder ink.
-- **Accent** is only for the main action (filled Start, Resume and Save; the word Finish), a focused field and the chosen theme. Use **on-accent** on it. **Danger** accompanies destructive actions, missing sets and error messages.
+- **Background** is every page, sheet and dialog. **Surface** is the soft grey of day and exercise cards, input fields, secondary buttons, the add circle and the history panel. **Tint** marks a pressed or dragged row.
+- **Rule** is used around and inside history, under name suggestions, between Home's exercises and for the unselected day dots. **Text** is ink, **muted** is secondary text and icons, **outline** is placeholder ink.
+- **Accent** is only for the main action (filled Start, Resume and Save; the word Finish), the marks Up next and In progress, a focused field and the chosen theme. Use **on-accent** on it. **Danger** accompanies destructive actions, missing sets and error messages.
 - Text and muted text meet 4.5:1 on background and surface. Fields are filled without an outline, so their edge is below 3:1; labels, headings and placeholders identify them.
 
 **Theme** in the menu on Home opens a sheet with **Light**, **Dark** and **System** (owner, 28-12-2026). System is the default and follows the phone. The choice applies at once and is kept in `expo-sqlite/kv-store`.
@@ -46,8 +46,8 @@ Use a safe-area root `flex-1 bg-background` and scrolling content `w-full max-w-
 | Component | Construction and behavior |
 |---|---|
 | Primary action | `min-h-12 max-w-full flex-row items-center justify-center gap-2 rounded-control bg-accent px-4 py-3`. Label `shrink text-center text-body font-semibold text-on-accent`. An optional 18-point symbol reinforces the verb. Pressed state `active:opacity-80`. |
-| Secondary / destructive | Same target. Secondary is `bg-surface` with ink text and no border. The `text` and `textAccent` variants are words without a fill, for Skip and Finish. A row's delete is a trash icon (SF `trash`, Material `delete`) with no text: 26 points in `danger` red, larger than the 20-point icons elsewhere, centred in a target of at least 48 points. It is labelled with the item and opens a confirmation. Rows end with one where they can be deleted from the list they appear in: programs on Programs (“Delete Strength”) and exercises on the day editor (“Remove Squat from Day A”). A day is deleted from the three-dot menu at the top right, where **Delete day** is red. Headers have none, so a page never shows two kinds of trash. Disabled draws it in muted ink with native disabled state. |
-| List row | No card, rule or number (`RowText`): the name in ink and its detail in muted ink at the right, wrapping below when both don’t fit, `min-h-12 py-3`. The row body is a single target; a trash icon is a second one at the right edge. |
+| Secondary / destructive | Same target. Secondary is `bg-surface` with ink text and no border. The `text` and `textAccent` variants are words without a fill, for Skip and Finish. A program is deleted by a trash icon (SF `trash`, Material `delete`) at the right of its row on Programs: 26 points in `danger` red, in a target of at least 48 points, labelled with the item, and it opens a confirmation. Days and exercises are deleted by a swipe (see List card). A day can also be deleted from the three-dot menu at the top right, where **Delete day** is red. Headers have no trash. Disabled draws it in muted ink with native disabled state. |
+| List card | `NumberedRow` in a `surface` card, 14-point corners, 16-point side padding and 8 points between cards: the number, the name in semibold, its detail in muted meta below, and an optional accent mark at the right. Tap opens it and a hold lifts it in `tint`. A swipe to the left uncovers a round red minus (#CF3A3A with white, in both themes) at the far right, and tapping that deletes (owner, 29-12-2026). Opening one closes the other, and tapping an open card closes it. Screen readers get the delete as an action. Home shows the same rows without cards, divided by rules, as they can't be tapped. |
 | Calculator | A calculator icon at the top right of Home and every stacked screen opens a bottom sheet: the sum, its live and selectable result, and a keypad. It uses the opposite theme, so it stands out from the screen behind it; operators are accent, digits `bg-rule`. Form screens show Close there instead. |
 | Add | A plus with no text: a 48-point `rounded-full bg-surface` circle with muted ink, labelled for screen readers (“Add exercise”, “Add day”, “Create program”). It sits `pt-2` directly below the last row, aligned with the list's left edge, and scrolls with the list; lists never pin it to the bottom of the screen. Disabled icons are faded. |
 | Status | “Active” in `text-meta text-muted`, without a pill or icon. |
@@ -71,10 +71,10 @@ The top right has the calculator and one three-dot menu with **Programs**, **The
 | First launch | “Build your first program.”, “Group your training days in one place.” and **Create program**. |
 | Programs exist, none active | “Choose a program to train.”, “Set a program as active to see your next workout.” and **Choose program**. Open Programs to select one. |
 | Active program, no days | The program name, “Add your first training day.” and **Add day**. |
-| Active program with days | The program name, the next day's name, then its exercises as read-only rows with the prescription and program note at the right (“4 × 10 · @90%”). The footer holds **Start**. A day without exercises shows “No exercises yet.” and **Add exercises**, which opens the day editor, and no footer. |
+| Active program with days | The program name, then one page per day, side by side: the day's name, and its exercises as read-only numbered rows with the prescription and program note below (“4 × 10 · @90%”). The first page is marked **Up next** and dots show the page. The footer holds **Start**. A day without exercises shows “No exercises yet.” and **Add exercises**, which opens the day editor, and no footer. |
 | Session in progress | The running workout's program and day show, with a muted “In progress” right of the day's name, and **Resume** takes Start's. Support one running session across programs. |
 
-The day following the most recent completed or skipped workout is **Up next**, wrapping to the first day. Other days start, skip and delete from their own screens, which have the same footer.
+The day following the most recent completed or skipped workout is **Up next**, wrapping to the first day. Swiping sideways shows the days after it, in order (owner, 29-12-2026). Starting or skipping one of them, here or from its own screen, records the days before it as skipped, without a body weight, and the rotation continues from it. Start workout and Skip day name those days (“Also skips Day B.”). Nothing is recorded until the workout starts. During a workout only its day shows.
 
 Other screens' three-dot menu for a day has only the last two actions. It opens a bottom sheet titled with the day's name, with **Skip day**, **Delete day** in red, and Cancel. Skip day opens the body-weight check below, then records the day as skipped so Up next moves on. A running workout already has its weight, so there Skip day asks “Skip Day A?” with the session's own message and offers Cancel and **Skip day**. Delete day asks before deleting: the native alert says that the day leaves the program and its past workouts stay in history, and offers Cancel and **Delete day**. The sheet marks Delete day unavailable while that day is running, and Skip day while another day is.
 
@@ -92,11 +92,11 @@ The plus (“Create program” to screen readers) sits directly below the last p
 
 ### Program · `/program/[programId]`
 
-Show the active marker or **Set active** above the editable program title. The header has only native Back; the program itself is deleted from its row on Programs. A tap anywhere on a row opens that day. With two or more days, show “Hold and drag to reorder.” once above the rows.
+Show “3 days · Active” below the editable program title, and **Set active** when it isn't. The header has only native Back and the calculator; the program itself is deleted from its row on Programs. Each day is a card with its exercises' names below its own, marked **Up next** or **In progress**. Tap a card to open the day. One line above the cards says “Hold to reorder, swipe left to delete.” Deleting a day asks first.
 
 Hold a row for 160 ms to lift it. Allow 8 points of finger movement during the hold so a quick swipe scrolls. Use a slight lift and a tinted background while dragging. Rows make room as the finger moves and the list scrolls near its edges. Rows appear immediately when the screen opens. Save a changed order once on drop. On failure, show an alert and restore the stored order. Each row exposes Open and the available **Move up** and **Move down** screen-reader actions. Announce the new position after a screen-reader move.
 
-The plus (“Add day”) sits directly below the last day row, or below “No training days yet.” when empty. New days append at the end. Day rows here have no trash icon: open a day to start, skip or delete it. A missing program offers **View programs**.
+The plus (“Add day”) sits directly below the last day row, or below “No training days yet.” when empty. New days append at the end. A missing program offers **View programs**.
 
 ### Name forms · `/edit-program` and `/edit-day`
 
@@ -104,11 +104,15 @@ Creation opens a short sheet with “New program” or “New day”, a focused 
 
 ## 5. Day editor · `/day/[dayId]`
 
-Use the editable day title and the same row tap, hold-to-reorder and screen-reader actions as program detail. Each placement has a wrapping exercise name with its prescription (for example, “4 × 10”) and program note in muted ink at the right. Tap the row to edit the exercise. A red trash icon at the right of each placement (“Remove Squat from Day A”) asks before removing it from the day. The native alert says “Remove Squat?” and “This removes it from Day A. Its past workouts stay in history.”, and offers Cancel and **Remove exercise**. The list then reloads. The row body is the drag handle, so tapping or holding the trash never opens or lifts the row. The plus (“Add exercise”) sits directly below the last placement, or below “No exercises yet.” when empty. The header has no trash icon. The three-dot menu at the top right skips or deletes this day. The footer is Home's: **Start**, or **Resume** while this day is running. While another day is running, Start is hidden. Renaming hides the footer, and deleting the day returns to program detail.
+Use the editable day title with “3 exercises · 10 sets” below it, and the same cards, tap, hold-to-reorder, swipe and screen-reader actions as program detail. Tap a card to edit the exercise. The plus (“Add exercise”) sits directly below the last card, or below “No exercises yet.” when empty.
+
+Adding, editing, reordering and removing exercises change only a draft. **Save changes** takes the footer's place and stores everything at once; leaving asks “Discard your changes?” (owner, 29-12-2026). The minus therefore needs no confirmation here. An exercise of the running workout can't be removed or renamed, and a dialog says so. While there is a draft, the three-dot menu is disabled. Renaming the day saves by itself.
+
+The three-dot menu at the top right skips or deletes this day. The footer is Home's: **Start**, or **Resume** while this day is running. While another day is running, Start is hidden. Renaming hides the footer, and deleting the day returns to program detail.
 
 The form order is Name with its matching suggestions, then one line `[Sets] × [Reps]` with **Note** to its right, then Save. Sets and reps are suggestions only internally. “Suggested” never appears in the UI, here or on the session screen: the fields are “Sets” and “Reps”. Sets is 56 points wide, Reps 88 and Note at least 112, and all three scale with the text size. When the line can't hold them at a large size, the note wraps below and fills the width. The placeholders read as one example prescription: “3”, “8-12” and “@90%”. A sets or reps error outlines its field and shows below the line. Use field and modal classes above. Suggestions are `min-h-12 border-b border-rule py-3` pressable rows that appear only once a name is being typed: never on an empty field, and never just for the name an existing exercise opens with (owner, 22-11-2026). Offer up to five known names that match the typed text, without those already on this day. A new name joins the library. Sets take a positive integer and reps accept text such as `10` or `8-12`.
 
-Only the name identifies an exercise, ignoring case, spaces and hyphens (owner, 27-12-2026). It shares its history across days and programs, while sets, reps and the note belong to each day. A day holds an exercise once. Changing the name points the day to another exercise and keeps the old history; a line below the name says so. Bodyweight exercises are like any other. The edit form ends with Save; removal lives on the day's rows.
+Only the name identifies an exercise, ignoring case, spaces and hyphens (owner, 27-12-2026). It shares its history across days and programs, while sets, reps and the note belong to each day. A day holds an exercise once. Changing the name points the day to another exercise and keeps the old history; a line below the name says so. Bodyweight exercises are like any other. The edit form ends with Save; removal lives on the day's cards. Its button puts the exercise in the draft.
 
 ## 6. Session · `/session/[sessionId]`
 

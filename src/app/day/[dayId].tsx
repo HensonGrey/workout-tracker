@@ -1,25 +1,27 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/button';
 import { CalculatorButton } from '@/components/calculator';
 import { DayActions, DayFooter } from '@/components/day-footer';
-import { confirmDelete } from '@/components/delete-action';
 import { DetailHeading } from '@/components/detail-heading';
 import { showDialog } from '@/components/dialog';
 import { EmptyState } from '@/components/empty-state';
-import { AddButton } from '@/components/log-list';
+import { AddButton, ListHint } from '@/components/log-list';
 import { FormKeyboardView } from '@/components/name-form';
 import { ReorderList } from '@/components/reorder-list';
-import { listDayExercises, removeExerciseFromDay, reorderDayExercises, WORKOUT_EXERCISE_LOCK } from '@/db/exercises';
+import { type DraftExercise, listDayExercises, saveDayExercises, WORKOUT_EXERCISE_LOCK } from '@/db/exercises';
 import { getTrainingDay, renameTrainingDay } from '@/db/training-days';
 import { getSessionInProgress } from '@/db/workout-sessions';
+import { setExerciseForm } from '@/exercise-form';
 import { useDetailUpdate } from '@/hooks/use-detail-update';
 import { useFocusedData } from '@/hooks/use-focused-data';
-import { describePrescription, formatPrescription } from '@/prescription';
+import { describePrescription, formatCount, formatPrescription } from '@/prescription';
 
 export default function DayEditorScreen() {
   const db = useSQLiteContext();
@@ -37,16 +39,47 @@ export default function DayEditorScreen() {
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const { busy, update } = useDetailUpdate(reload);
   const [renaming, setRenaming] = useState(false);
+  // Edits wait here until Save; null while the day is as stored.
+  const [draft, setDraft] = useState<DraftExercise[] | null>(null);
   const disabled = busy || renaming;
   const day = data?.day;
-  const exercises = data?.exercises ?? [];
+  const exercises: DraftExercise[] = draft ?? data?.exercises ?? [];
+  const isRunning = !!data && data.running?.trainingDayId === dayId;
 
-  function openExerciseForm(exerciseId?: number) {
+  usePreventRemove(!!draft, ({ repeat }) => {
+    showDialog({
+      title: 'Discard your changes?',
+      message: `The changes to ${day?.name} are not saved.`,
+      cancel: 'Keep editing',
+      action: 'Discard',
+      destructive: true,
+      onConfirm: () => { setDraft(null); repeat(); },
+    });
+  });
+
+  function openExerciseForm(exercise?: DraftExercise) {
     if (disabled) return;
-    const trainingDayId = String(dayId);
-    router.push({
-      pathname: '/edit-exercise',
-      params: exerciseId === undefined ? { trainingDayId } : { trainingDayId, exerciseId: String(exerciseId) },
+    setExerciseForm({
+      exercise,
+      others: exercises.filter((item) => item !== exercise),
+      nameLocked: isRunning && !!data?.exercises.some((item) => item.id === exercise?.id),
+      onSave: (saved) => setDraft(exercise ? exercises.map((item) => item === exercise ? saved : item) : [...exercises, saved]),
+    });
+    router.push('/edit-exercise');
+  }
+
+  function removeExercise(exercise: DraftExercise) {
+    if (isRunning && data?.exercises.some((item) => item.id === exercise.id)) {
+      showDialog({ title: `Can’t remove ${exercise.name} now`, message: WORKOUT_EXERCISE_LOCK });
+    } else setDraft(exercises.filter((item) => item !== exercise));
+  }
+
+  function saveDraft() {
+    void update('Could not save the day', async () => {
+      await saveDayExercises(db, dayId, exercises);
+      // Read back before the draft goes, so the list never flashes the old exercises.
+      await reload();
+      setDraft(null);
     });
   }
 
@@ -57,7 +90,7 @@ export default function DayEditorScreen() {
         headerRight: () => (
           <View className="flex-row">
             <CalculatorButton />
-            {data ? <DayActions dayId={dayId} name={data.day.name} running={data.running} disabled={disabled} update={update}
+            {data ? <DayActions dayId={dayId} name={data.day.name} running={data.running} disabled={disabled || !!draft} update={update}
               afterDelete={() => router.dismissTo({
                 pathname: '/program/[programId]', params: { programId: String(data.day.programId) },
               })} /> : null}
@@ -72,6 +105,7 @@ export default function DayEditorScreen() {
                 <DetailHeading
                   kind="day"
                   name={day.name}
+                  detail={`${formatCount(exercises.length, 'exercise')} · ${formatCount(exercises.reduce((sum, { sets }) => sum + sets, 0), 'set')}`}
                   editing={renaming}
                   disabled={busy}
                   onEdit={setRenaming}
@@ -80,7 +114,7 @@ export default function DayEditorScreen() {
                     await reload();
                   }}
                 />
-                {exercises.length > 1 ? <Text className="pb-2 text-meta text-muted">Hold and drag to reorder.</Text> : null}
+                <ListHint count={exercises.length} />
               </View>
             ) : null}
             {data === null ? (
@@ -99,17 +133,10 @@ export default function DayEditorScreen() {
                 scrollRef={scrollRef}
                 disabled={disabled}
                 openHint="Edits the exercise"
-                onOpen={(exercise) => openExerciseForm(exercise.id)}
-                onReorder={(ids) => update('Could not reorder the exercises', () => reorderDayExercises(db, dayId, ids))}
+                onOpen={openExerciseForm}
+                onReorder={(ids) => setDraft(ids.map((id) => exercises.find((item) => item.id === id)!))}
                 getRemoveLabel={(exercise) => `Remove ${exercise.name} from ${day.name}`}
-                onRemove={(exercise) => data?.running?.trainingDayId === dayId
-                  ? showDialog({ title: `Can’t remove ${exercise.name} now`, message: WORKOUT_EXERCISE_LOCK })
-                  : confirmDelete({
-                    title: `Remove ${exercise.name}?`,
-                    consequence: `This removes it from ${day.name}. Its past workouts stay in history.`,
-                    action: 'Remove exercise',
-                    onConfirm: () => update('Could not remove the exercise', () => removeExerciseFromDay(db, dayId, exercise.id)),
-                  })}
+                onRemove={removeExercise}
               />
             ) : null}
             {data ? (
@@ -123,7 +150,11 @@ export default function DayEditorScreen() {
           </View>
         </Animated.ScrollView>
       </FormKeyboardView>
-      {data && !renaming ? (
+      {draft ? (
+        <View className="w-full max-w-[640px] self-center bg-background px-5 py-3">
+          <Button label="Save changes" disabled={disabled} onPress={saveDraft} />
+        </View>
+      ) : data && !renaming ? (
         <DayFooter dayId={dayId} name={data.day.name} hasExercises={exercises.length > 0} running={data.running}
           disabled={busy} />
       ) : null}

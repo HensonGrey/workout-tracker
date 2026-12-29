@@ -28,6 +28,22 @@ export type ExerciseHistoryEntry = Pick<WorkoutSession, 'startedAt' | 'dayName' 
 
 type ExerciseState = Pick<WorkoutSessionExercise, 'skipped' | 'sessionNote'>;
 
+/** The days from Up next up to this one, which starting or skipping this day passes over. */
+export async function getPassedDays(db: SQLiteDatabase, trainingDayId: number): Promise<TrainingDay[]> {
+  const day = await getTrainingDay(db, trainingDayId);
+  const next = day && await getSuggestedNextDay(db, day.programId);
+  if (!next) return [];
+  const rotation = rotateTo(await listTrainingDays(db, day.programId), next.id);
+  return rotation.slice(0, rotation.findIndex(({ id }) => id === trainingDayId));
+}
+
+/** The program's days in order, beginning with `dayId` and wrapping around. */
+export function rotateTo<T extends { id: number }>(days: T[], dayId: number): T[] {
+  const start = Math.max(days.findIndex(({ id }) => id === dayId), 0);
+  return [...days.slice(start), ...days.slice(0, start)];
+}
+
+// Must run in a transaction: the days passed over are recorded as skipped, without a body weight, before this one.
 async function insertSession(
   db: SQLiteDatabase,
   trainingDayId: number,
@@ -36,6 +52,13 @@ async function insertSession(
 ): Promise<number> {
   if (!Number.isFinite(bodyWeight) || bodyWeight <= 0) {
     throw new Error('Body weight must be a number above 0 kg.');
+  }
+  for (const passed of await getPassedDays(db, trainingDayId)) {
+    await db.runAsync(
+      `INSERT INTO workout_session (programId, trainingDayId, dayName, status, finishedAt)
+        VALUES (?, ?, ?, ?, datetime('now'))`,
+      [passed.programId, passed.id, passed.name, WorkoutSessionStatus.Skipped],
+    );
   }
   // Only a start needs exercises, so a skip can move the rotation past an empty day.
   const result = await db.runAsync(
@@ -55,7 +78,13 @@ async function insertSession(
 }
 
 export function startWorkoutSession(db: SQLiteDatabase, trainingDayId: number, bodyWeight: number): Promise<number> {
-  return writeSession(db, () => insertSession(db, trainingDayId, bodyWeight, 'start'));
+  return writeSession(db, async () => {
+    let sessionId = 0;
+    await db.withTransactionAsync(async () => {
+      sessionId = await insertSession(db, trainingDayId, bodyWeight, 'start');
+    });
+    return sessionId;
+  });
 }
 
 /** Records a day as skipped without starting it; the row begins in progress so the single in-progress index refuses it during another workout. */

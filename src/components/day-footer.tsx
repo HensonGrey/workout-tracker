@@ -3,7 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { View } from 'react-native';
 
 import { Button } from '@/components/button';
-import { confirmDelete } from '@/components/delete-action';
+import { confirmDelete, dayDeletion } from '@/components/delete-action';
 import { showDialog } from '@/components/dialog';
 import { MoreMenu, type MoreMenuAction } from '@/components/more-menu';
 import type { WorkoutSession } from '@/db/entities';
@@ -53,9 +53,7 @@ export function DayActions({ dayId, name, running, disabled, update, afterDelete
       ...actions,
       { label: 'Skip day', disabled: !!running && !session, onPress: skipDay },
       { label: 'Delete day', destructive: true, disabled: !!session, onPress: () => confirmDelete({
-        title: `Delete ${name}?`,
-        consequence: 'This removes the day from the program. Its past workouts stay in history.',
-        action: 'Delete day',
+        ...dayDeletion(name),
         onConfirm: () => update('Could not delete the day', () => deleteTrainingDay(db, dayId), afterDelete),
       }) },
     ]} />

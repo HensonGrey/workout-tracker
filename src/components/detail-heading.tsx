@@ -5,13 +5,15 @@ import { NameFields } from '@/components/name-fields';
 type DetailHeadingProps = {
   kind: 'program' | 'day';
   name: string;
+  /** A muted line below the name, such as "3 days". */
+  detail: string;
   editing: boolean;
   disabled: boolean;
   onEdit: (editing: boolean) => void;
   onSave: (name: string) => Promise<void>;
 };
 
-export function DetailHeading({ kind, name, editing, disabled, onEdit, onSave }: DetailHeadingProps) {
+export function DetailHeading({ kind, name, detail, editing, disabled, onEdit, onSave }: DetailHeadingProps) {
   return (
     <View className="mb-4 mt-2 w-full">
       {editing ? (
@@ -25,7 +27,7 @@ export function DetailHeading({ kind, name, editing, disabled, onEdit, onSave }:
           }}
         />
       ) : (
-        <View className="flex-row items-center gap-1">
+        <View className="items-start">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Rename ${name}`}
@@ -35,6 +37,7 @@ export function DetailHeading({ kind, name, editing, disabled, onEdit, onSave }:
             className="min-h-12 shrink justify-center rounded-control active:bg-tint">
             <Text className="text-display font-semibold text-text">{name}</Text>
           </Pressable>
+          <Text className="text-body tabular-nums text-muted">{detail}</Text>
         </View>
       )}
     </View>
