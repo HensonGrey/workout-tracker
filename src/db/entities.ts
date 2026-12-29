@@ -21,16 +21,12 @@ export type TrainingDay = {
   position: number;
 };
 
-/** An exercise is identified by program + name (case-insensitive) + sets + reps, and owns the history. */
+/** An exercise is identified by its normalized name alone, across every program, and owns the history. */
 export type Exercise = {
   id: number;
-  programId: number;
   name: string;
-  /** How many set rows to pre-render, not a requirement. */
-  sets: number;
-  /** Free text such as "10" or "8-12". */
-  reps: string;
-  includesBodyWeight: SqliteFlag;
+  /** The name as `normalizeExerciseName` returns it; unique. */
+  nameKey: string;
 };
 
 /** Places an exercise on a training day, with the note written when building the program. */
@@ -38,6 +34,10 @@ export type TrainingDayExercise = {
   trainingDayId: number;
   exerciseId: number;
   position: number;
+  /** How many set rows to pre-render, not a requirement. */
+  sets: number;
+  /** Free text such as "10" or "8-12". */
+  reps: string;
   /** Program note, e.g. "@90%". */
   notes: string;
 };

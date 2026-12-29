@@ -1,8 +1,9 @@
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { showDialog } from '@/components/dialog';
 import { TextField } from '@/components/text-field';
 
 type NameFieldsProps = {
@@ -20,17 +21,16 @@ export function NameFields({ kind, initialName, onSave, onCancel }: NameFieldsPr
 
   // Leaving the screen during an inline rename asks before a changed name is thrown away.
   usePreventRemove(!!onCancel && !saving && name.trim() !== initialName, ({ repeat }) => {
-    Alert.alert('Discard the new name?', undefined, [
-      { text: 'Keep editing', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          onCancel?.();
-          repeat();
-        },
+    showDialog({
+      title: 'Discard the new name?',
+      cancel: 'Keep editing',
+      action: 'Discard',
+      destructive: true,
+      onConfirm: () => {
+        onCancel?.();
+        repeat();
       },
-    ]);
+    });
   });
 
   async function submit() {

@@ -1,29 +1,17 @@
 import { Text, View } from 'react-native';
 
-import { Icon, IconButton } from '@/components/icon';
+import { IconButton } from '@/components/icon';
 
 export function ActiveLabel() {
-  return (
-    <View className="max-w-full flex-row items-center gap-1 self-start rounded-full bg-tint px-3 py-1">
-      <Icon name="check" size={16} color="accent" />
-      <Text className="shrink text-meta font-semibold text-accent">Active</Text>
-    </View>
-  );
+  return <Text className="text-meta text-muted">Active</Text>;
 }
 
-type RowTextProps = { index: number; name: string; detail?: string };
-
-/** A ruled row's ordinal, wrapping name and muted detail, without the rule. */
-export function RowText({ index, name, detail }: RowTextProps) {
+/** A row's wrapping name with its muted detail on the right, or below when both don't fit. */
+export function RowText({ name, detail }: { name: string; detail?: string }) {
   return (
-    <View className="min-h-16 flex-row items-center gap-3 py-3">
-      <Text className="min-w-[32px] text-meta font-semibold tabular-nums text-muted">
-        {String(index + 1).padStart(2, '0')}
-      </Text>
-      <View className="flex-1 gap-1">
-        <Text className="text-row font-semibold text-text">{name}</Text>
-        {detail ? <Text className="text-meta text-muted">{detail}</Text> : null}
-      </View>
+    <View className="min-h-12 flex-row flex-wrap content-center items-center justify-between gap-x-4 py-3">
+      <Text className="shrink text-body text-text">{name}</Text>
+      {detail ? <Text className="shrink text-body tabular-nums text-muted">{detail}</Text> : null}
     </View>
   );
 }
@@ -40,7 +28,7 @@ type AddButtonProps = {
 /** The end of a list: a plus directly below the last row, which scrolls with it. */
 export function AddButton({ label, emptyText, disabled, onPress }: AddButtonProps) {
   return (
-    <View className="items-start gap-3 pt-3">
+    <View className="items-start gap-3 pt-2">
       {emptyText ? <Text className="text-body text-muted">{emptyText}</Text> : null}
       <IconButton name="add" label={label} variant="filled" disabled={disabled} onPress={onPress} />
     </View>

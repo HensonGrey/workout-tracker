@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
+
+import { showDialog } from '@/components/dialog';
 
 export function useDetailUpdate(reload: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
@@ -14,14 +15,14 @@ export function useDetailUpdate(reload: () => Promise<void>) {
       await write();
       saved = true;
     } catch (cause) {
-      Alert.alert(title, (cause as Error).message);
+      showDialog({ title, message: (cause as Error).message });
     }
     try {
       // Re-read the stored order even after a failed drop to restore the list.
       if (!after) await reload();
       else if (saved) after();
     } catch (cause) {
-      Alert.alert('Could not refresh details', (cause as Error).message);
+      showDialog({ title: 'Could not refresh details', message: (cause as Error).message });
     } finally {
       busyRef.current = false;
       setBusy(false);

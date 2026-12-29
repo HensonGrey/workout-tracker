@@ -1,12 +1,13 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { WorkoutSession } from '../src/db/entities';
+import { addExerciseToDay } from '../src/db/exercises';
 import { DATABASE_VERSION, migrateDatabase } from '../src/db/migrate-database';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
-async function openMigratedDatabase() {
+async function openMigratedDatabase(version?: number) {
   const db = openTestDatabase();
-  await migrateDatabase(db);
+  await migrateDatabase(db, version);
   return db;
 }
 
@@ -16,12 +17,15 @@ async function countRows(db: SQLiteDatabase, table: string) {
 }
 
 // One program with a day, an exercise on it, and a session with a set and a note.
-async function seedProgramWithHistory(db: SQLiteDatabase) {
+async function seedProgramWithHistory(db: SQLiteDatabase, beforeV4 = false) {
   await db.execAsync(`
     INSERT INTO program (id, name, position) VALUES (1, 'Strength', 0);
     INSERT INTO training_day (id, programId, name, position) VALUES (1, 1, 'Day A', 0);
-    INSERT INTO exercise (id, programId, name, sets, reps) VALUES (1, 1, 'Dips', 4, '10');
-    INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, notes) VALUES (1, 1, 0, '@90%');
+    ${beforeV4
+    ? `INSERT INTO exercise (id, programId, name, sets, reps) VALUES (1, 1, 'Dips', 4, '10');
+      INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, notes) VALUES (1, 1, 0, '@90%');`
+    : `INSERT INTO exercise (id, name, nameKey) VALUES (1, 'Dips', 'dips');
+      INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, sets, reps, notes) VALUES (1, 1, 0, 4, '10', '@90%');`}
     INSERT INTO workout_session (id, programId, trainingDayId, dayName, status) VALUES (1, 1, 1, 'Day A', 'completed');
     INSERT INTO set_entry (sessionId, exerciseId, setNumber, weight, reps) VALUES (1, 1, 1, 20, 10);
     INSERT INTO session_exercise (sessionId, exerciseId, notes) VALUES (1, 1, 'felt good');
@@ -64,15 +68,8 @@ describe('migrateDatabase', () => {
   });
 
   it('upgrades a version 1 database to the latest version and keeps its data', async () => {
-    const db = await openMigratedDatabase();
-    await seedProgramWithHistory(db);
-    // Rewinds to the state a device left on version 1 would be in.
-    await db.execAsync(`
-      ALTER TABLE workout_session DROP COLUMN bodyWeight;
-      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
-      DROP TABLE exercise_library;
-      PRAGMA user_version = 1;
-    `);
+    const db = await openMigratedDatabase(1);
+    await seedProgramWithHistory(db, true);
 
     await migrateDatabase(db);
 
@@ -83,23 +80,20 @@ describe('migrateDatabase', () => {
   });
 
   it('upgrades a version 2 database to version 3 and keeps its data', async () => {
-    const db = await openMigratedDatabase();
-    await seedProgramWithHistory(db);
+    const db = await openMigratedDatabase(2);
+    await seedProgramWithHistory(db, true);
     await db.execAsync(`
-      ALTER TABLE workout_session DROP COLUMN bodyWeight;
-      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
       INSERT INTO exercise (programId, name, sets, reps) VALUES
         (1, 'pULL-uP', 4, '10'), (1, 'CHIN-UP', 4, '10'), (1, 'push-up', 4, '10'),
         (1, 'muscle-up', 4, '10'), (1, 'inverted ROW', 4, '10'), (1, 'Squat', 4, '10'), (1, 'Ring Dips', 4, '10');
       INSERT INTO exercise_library (name) VALUES ('Custom lift');
-      PRAGMA user_version = 2;
     `);
     const sessions = await db.getAllAsync<Omit<WorkoutSession, 'bodyWeight'>>('SELECT * FROM workout_session');
     const sets = await db.getAllAsync('SELECT * FROM set_entry');
     const notes = await db.getAllAsync('SELECT * FROM session_exercise');
     const library = await db.getAllAsync('SELECT * FROM exercise_library ORDER BY id');
 
-    await migrateDatabase(db);
+    await migrateDatabase(db, 3);
 
     expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
     expect(await db.getAllAsync('SELECT * FROM workout_session')).toEqual(
@@ -126,30 +120,62 @@ describe('migrateDatabase', () => {
     expect(await db.getFirstAsync('SELECT bodyWeight FROM workout_session')).toEqual({ bodyWeight: 82.5 });
   });
 
-  it('flags the same six names in v3 when the exercise form defaults change later', async () => {
-    const db = await openMigratedDatabase();
-    await seedProgramWithHistory(db);
+  it('merges same-named exercises in version 4 without losing sets, notes, skips or a second placement', async () => {
+    const db = await openMigratedDatabase(3);
+    await seedProgramWithHistory(db, true);
     await db.execAsync(`
-      ALTER TABLE workout_session DROP COLUMN bodyWeight;
-      ALTER TABLE exercise DROP COLUMN includesBodyWeight;
-      INSERT INTO exercise (programId, name, sets, reps) VALUES (1, 'Squat', 5, '5');
-      PRAGMA user_version = 2;
+      INSERT INTO program (id, name, position) VALUES (2, 'Travel', 1);
+      INSERT INTO training_day (id, programId, name, position) VALUES (2, 2, 'Hotel gym', 0);
+      INSERT INTO exercise (id, programId, name, sets, reps, includesBodyWeight) VALUES
+        (2, 1, 'dips', 3, '12', 1), (3, 2, 'DIPS', 5, '5', 0), (4, 1, 'Клек', 5, '5', 0), (5, 1, 'клек', 3, '8', 0);
+      INSERT INTO training_day_exercise (trainingDayId, exerciseId, position, notes) VALUES
+        (1, 2, 1, 'back-off'), (2, 3, 0, 'easy'), (1, 5, 2, '');
+      INSERT INTO workout_session (id, programId, trainingDayId, dayName, status) VALUES
+        (2, 1, 1, 'Day A', 'completed'), (3, 1, 1, 'Day A', 'completed');
+      INSERT INTO set_entry (id, sessionId, exerciseId, setNumber, weight, reps) VALUES
+        (10, 1, 2, 1, 5, 12), (11, 1, 2, 2, 5, 11), (12, 2, 2, 1, 7.5, 12);
+      INSERT INTO session_exercise (sessionId, exerciseId, skipped, notes) VALUES
+        (1, 2, 0, 'elbow'), (2, 1, 1, ''), (3, 1, 1, ''), (3, 2, 1, ''), (3, 4, 1, 'knee');
     `);
 
-    let migrateWithChangedDefaults = migrateDatabase;
-    jest.isolateModules(() => {
-      jest.doMock('../src/db/exercises', () => ({ DEFAULT_BODY_WEIGHT_EXERCISES: ['Squat'] }));
-      ({ migrateDatabase: migrateWithChangedDefaults } = jest.requireActual<{ migrateDatabase: typeof migrateDatabase }>(
-        '../src/db/migrate-database',
-      ));
-    });
-    jest.dontMock('../src/db/exercises');
-    await migrateWithChangedDefaults(db);
+    await migrateDatabase(db);
 
-    expect(await db.getAllAsync('SELECT name, includesBodyWeight FROM exercise ORDER BY id')).toEqual([
-      { name: 'Dips', includesBodyWeight: 1 },
-      { name: 'Squat', includesBodyWeight: 0 },
+    expect(await db.getAllAsync('SELECT * FROM exercise ORDER BY id')).toEqual([
+      { id: 1, name: 'Dips', nameKey: 'dips' }, { id: 4, name: 'Клек', nameKey: 'клек' },
     ]);
+    expect(await db.getAllAsync('SELECT * FROM training_day_exercise ORDER BY trainingDayId, position')).toEqual([
+      { trainingDayId: 1, exerciseId: 1, position: 0, sets: 4, reps: '10', notes: '@90% + 3 × 12 back-off' },
+      { trainingDayId: 1, exerciseId: 4, position: 2, sets: 3, reps: '8', notes: '' },
+      { trainingDayId: 2, exerciseId: 1, position: 0, sets: 5, reps: '5', notes: 'easy' },
+    ]);
+    expect(await db.getAllAsync('SELECT sessionId, exerciseId, setNumber, weight, reps FROM set_entry ORDER BY id')).toEqual([
+      { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10 },
+      { sessionId: 1, exerciseId: 1, setNumber: 2, weight: 5, reps: 12 },
+      { sessionId: 1, exerciseId: 1, setNumber: 3, weight: 5, reps: 11 },
+      { sessionId: 2, exerciseId: 1, setNumber: 1, weight: 7.5, reps: 12 },
+    ]);
+    // Session 2 skipped one variant but did the other, so the merged exercise wasn't skipped.
+    expect(await db.getAllAsync('SELECT * FROM session_exercise ORDER BY sessionId, exerciseId')).toEqual([
+      { sessionId: 1, exerciseId: 1, skipped: 0, notes: 'felt good · elbow' },
+      { sessionId: 3, exerciseId: 1, skipped: 1, notes: '' },
+      { sessionId: 3, exerciseId: 4, skipped: 1, notes: 'knee' },
+    ]);
+    // The migration's frozen name rule must match the app's, and foreign keys must be back on.
+    await expect(addExerciseToDay(db, 1, { name: ' DIPS', sets: 1, reps: '1', notes: '' })).rejects.toThrow('already on this day');
+    expect(await db.getFirstAsync('PRAGMA foreign_keys')).toEqual({ foreign_keys: 1 });
+  });
+
+  it('leaves a version 3 database as it was when the update fails', async () => {
+    const db = await openMigratedDatabase(3);
+    await seedProgramWithHistory(db, true);
+    await db.execAsync('PRAGMA foreign_keys = OFF; INSERT INTO set_entry (sessionId, exerciseId, setNumber, weight, reps) VALUES (99, 1, 1, 1, 1);');
+
+    await expect(migrateDatabase(db)).rejects.toThrow('broken references');
+
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
+    expect(await db.getAllAsync('SELECT name, sets, reps FROM exercise')).toEqual([{ name: 'Dips', sets: 4, reps: '10' }]);
+    expect(await countRows(db, 'set_entry')).toBe(2);
+    expect(await db.getFirstAsync('PRAGMA foreign_keys')).toEqual({ foreign_keys: 1 });
   });
 
   it('rejects a library name that differs only in case', async () => {
@@ -173,7 +199,7 @@ describe('migrateDatabase', () => {
 
     await db.runAsync('DELETE FROM program WHERE id = ?', [1]);
 
-    for (const table of ['training_day', 'exercise', 'training_day_exercise', 'workout_session', 'set_entry', 'session_exercise']) {
+    for (const table of ['training_day', 'training_day_exercise', 'workout_session', 'set_entry', 'session_exercise']) {
       expect(await countRows(db, table)).toBe(0);
     }
   });
@@ -212,21 +238,11 @@ describe('migrateDatabase', () => {
     await expect(db.runAsync(insertSession)).rejects.toThrow();
   });
 
-  it('treats the same name, sets and reps in one program as one exercise, ignoring case', async () => {
+  it('allows only one exercise per normalized name', async () => {
     const db = await openMigratedDatabase();
     await seedProgramWithHistory(db);
 
-    await expect(
-      db.runAsync(
-        'INSERT INTO exercise (programId, name, sets, reps) VALUES (?, ?, ?, ?)',
-        [1, 'DIPS', 4, '10'],
-      ),
-    ).rejects.toThrow();
-    await db.runAsync(
-      'INSERT INTO exercise (programId, name, sets, reps) VALUES (?, ?, ?, ?)',
-      [1, 'Dips', 3, '12'],
-    );
-    expect(await countRows(db, 'exercise')).toBe(2);
+    await expect(db.runAsync('INSERT INTO exercise (name, nameKey) VALUES (?, ?)', ['DIPS', 'dips'])).rejects.toThrow();
   });
 
   it('rejects blank names', async () => {

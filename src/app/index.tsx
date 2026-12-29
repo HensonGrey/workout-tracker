@@ -1,102 +1,104 @@
 import { useRouter } from 'expo-router';
-import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { type SQLiteDatabase } from 'expo-sqlite';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
-import { DeleteIconButton } from '@/components/delete-action';
+import { CalculatorButton } from '@/components/calculator';
+import { DayActions, DayFooter } from '@/components/day-footer';
+import { EmptyState } from '@/components/empty-state';
 import { RowText } from '@/components/log-list';
-import { ProgramCover } from '@/components/program-cover';
-import { getActiveProgram, listPrograms } from '@/db/programs';
-import { deleteTrainingDay, listTrainingDays } from '@/db/training-days';
+import { MoreMenu } from '@/components/more-menu';
+import { useSheet } from '@/components/sheet';
+import { ThemeSheet } from '@/components/theme-sheet';
+import { listDayExercises } from '@/db/exercises';
+import { listPrograms } from '@/db/programs';
+import { getSessionInProgress, getSuggestedNextDay } from '@/db/workout-sessions';
 import { useDetailUpdate } from '@/hooks/use-detail-update';
 import { useFocusedData } from '@/hooks/use-focused-data';
+import { describePrescription, formatPrescription } from '@/prescription';
 
 async function loadHome(db: SQLiteDatabase) {
-  const [programs, activeProgram] = await Promise.all([listPrograms(db), getActiveProgram(db)]);
-  const days = activeProgram ? await listTrainingDays(db, activeProgram.id) : [];
-  return { hasPrograms: programs.length > 0, activeProgram, days };
+  const [programs, running] = await Promise.all([listPrograms(db), getSessionInProgress(db)]);
+  const activeProgram = programs.find((program) => program.isActive);
+  const next = activeProgram ? await getSuggestedNextDay(db, activeProgram.id) : null;
+  // A workout in progress takes the next day's place, even when it belongs to another program.
+  const day = running?.trainingDayId != null ? { id: running.trainingDayId, name: running.dayName } : next;
+  const exercises = day ? await listDayExercises(db, day.id) : [];
+  const program = programs.find(({ id }) => id === running?.programId) ?? activeProgram;
+  return { hasPrograms: programs.length > 0, program, day, exercises, running };
 }
 
 export default function HomeScreen() {
-  const db = useSQLiteContext();
   const router = useRouter();
   const { data, reload } = useFocusedData(loadHome);
   const { busy, update } = useDetailUpdate(reload);
-  const activeProgram = data?.activeProgram;
-  const days = data?.days ?? [];
+  const themeSheet = useSheet();
+  const program = data?.program;
+  const day = data?.day;
+
+  const menu = [
+    { label: 'Programs', onPress: () => router.push('/programs') },
+    { label: 'Theme', onPress: themeSheet.show },
+  ];
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <FlatList
-        data={days}
-        keyExtractor={(day) => String(day.id)}
-        contentContainerClassName="w-full max-w-[640px] self-center px-5 pb-8"
-        ListHeaderComponent={
+      <View className="w-full max-w-[640px] flex-row justify-end self-center px-2 pt-2">
+        <CalculatorButton />
+        {data && day ? (
+          <DayActions dayId={day.id} name={day.name} running={data.running} disabled={busy} update={update} actions={menu} />
+        ) : <MoreMenu title="Training log" actions={menu} />}
+        <ThemeSheet {...themeSheet} />
+      </View>
+      <ScrollView contentContainerClassName="w-full max-w-[640px] self-center px-5 pb-8 pt-6">
+        {data && !program ? (
+          <EmptyState
+            title={data.hasPrograms ? 'Choose a program to train.' : 'Build your first program.'}
+            detail={data.hasPrograms ? 'Set a program as active to see your next workout.' : 'Group your training days in one place.'}
+            actionLabel={data.hasPrograms ? 'Choose program' : 'Create program'}
+            onAction={() => router.push(data.hasPrograms ? '/programs' : '/edit-program')}
+          />
+        ) : null}
+        {program ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Program, ${program.name}`} accessibilityHint="Opens program details"
+            onPress={() => router.push({ pathname: '/program/[programId]', params: { programId: String(program.id) } })}
+            className="min-h-12 justify-center self-start rounded-control active:opacity-60">
+            <Text className="text-display font-semibold text-text">{program.name}</Text>
+          </Pressable>
+        ) : null}
+        {program && !day ? (
+          <EmptyState detail="Add your first training day." actionLabel="Add day" onAction={() => router.push({
+            pathname: '/edit-day', params: { programId: String(program.id) },
+          })} />
+        ) : null}
+        {data && day ? (
           <>
-            <View className="flex-row flex-wrap items-center justify-between gap-2 pb-5 pt-3">
-              <View className="max-w-full flex-row items-center gap-2">
-                <View aria-hidden className="h-8 flex-row items-center gap-[2px]">
-                  <View className="h-4 w-[4px] rounded-full bg-accent" />
-                  <View className="h-[25px] w-[5px] rounded-full bg-accent" />
-                  <View className="h-5 w-[4px] rounded-full bg-accent" />
-                </View>
-                <Text accessibilityRole="header" className="shrink text-row font-bold tracking-tight text-text">
-                  Training log
-                </Text>
-              </View>
-              <Button label="Programs" icon="book" variant="secondary" onPress={() => router.push('/programs')} />
+            <View className="mb-3 mt-5 flex-row flex-wrap items-baseline justify-between gap-x-4">
+              <Text accessibilityRole="header" className="shrink text-row font-semibold text-text">{day.name}</Text>
+              {data.running ? <Text className="text-meta text-muted">In progress</Text> : null}
             </View>
-            {data && !activeProgram ? (
-              <ProgramCover
-                title={data.hasPrograms ? 'Choose a program to train.' : 'Build your first program.'}
-                detail={data.hasPrograms ? 'Set a program as active to see its training days here.' : 'Group your training days in one place.'}
-                action={data.hasPrograms
-                  ? { label: 'Choose program', icon: 'arrow', onPress: () => router.push('/programs') }
-                  : { label: 'Create program', icon: 'add', onPress: () => router.push('/edit-program') }}
-              />
-            ) : null}
-            {activeProgram ? (
-              <ProgramCover
-                active
-                title={activeProgram.name}
-                detail={days.length
-                  ? `${days.length} training ${days.length === 1 ? 'day' : 'days'}`
-                  : 'Add your first training day.'}
-                onOpen={() => router.push({
-                  pathname: '/program/[programId]',
-                  params: { programId: String(activeProgram.id) },
-                })}
-              />
-            ) : null}
-            {days.length ? (
-              <View className="mt-8 border-b border-rule pb-3">
-                <Text accessibilityRole="header" className="text-row font-semibold text-text">Training days</Text>
+            {data.exercises.map((item) => (
+              <View key={item.id} accessible
+                accessibilityLabel={[item.name, describePrescription(item), item.notes].filter(Boolean).join(', ')}>
+                <RowText name={item.name} detail={[formatPrescription(item), item.notes].filter(Boolean).join(' · ')} />
               </View>
-            ) : null}
+            ))}
+            {data.exercises.length ? null : (
+              <View className="items-start gap-3">
+                <Text className="text-body text-muted">No exercises yet.</Text>
+                <Button label="Add exercises" onPress={() => router.push({
+                  pathname: '/day/[dayId]', params: { dayId: String(day.id) },
+                })} />
+              </View>
+            )}
           </>
-        }
-        renderItem={({ item, index }) => (
-          <View className="flex-row items-center border-b border-rule">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={item.name}
-              accessibilityHint="Opens the day and its exercises"
-              className="flex-1 active:bg-tint"
-              onPress={() => router.push({ pathname: '/day/[dayId]', params: { dayId: String(item.id) } })}>
-              <RowText name={item.name} index={index} />
-            </Pressable>
-            <DeleteIconButton
-              label={`Delete ${item.name}`}
-              title={`Delete ${item.name}?`}
-              consequence="This removes the day from the program. Its past workouts stay in history."
-              action="Delete day"
-              disabled={busy}
-              onConfirm={() => update('Could not delete the day', () => deleteTrainingDay(db, item.id))}
-            />
-          </View>
-        )}
-      />
+        ) : null}
+      </ScrollView>
+      {data && day ? (
+        <DayFooter dayId={day.id} name={day.name} hasExercises={data.exercises.length > 0} running={data.running}
+          disabled={busy} />
+      ) : null}
     </SafeAreaView>
   );
 }

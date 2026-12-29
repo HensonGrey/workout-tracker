@@ -9,6 +9,7 @@ import {
 } from './entities';
 import { type DayExercise, listDayExercises } from './exercises';
 import { getTrainingDay, listTrainingDays } from './training-days';
+import { writeSession } from './write-session';
 
 export type WorkoutSessionExercise = DayExercise & {
   savedSets: SetEntry[];
@@ -27,43 +28,42 @@ export type ExerciseHistoryEntry = Pick<WorkoutSession, 'startedAt' | 'dayName' 
 
 type ExerciseState = Pick<WorkoutSessionExercise, 'skipped' | 'sessionNote'>;
 
-const pendingWrites = new WeakMap<SQLiteDatabase, Promise<unknown>>();
-
-// Expo's transactions are nonexclusive, so session writes on the same connection must run in order.
-function writeSession<T>(db: SQLiteDatabase, write: () => Promise<T>): Promise<T> {
-  const pending = pendingWrites.get(db) ?? Promise.resolve();
-  const result = pending.then(write, write);
-  pendingWrites.set(db, result);
-  return result;
-}
-
-export async function startWorkoutSession(
+async function insertSession(
   db: SQLiteDatabase,
   trainingDayId: number,
   bodyWeight: number,
+  intent: 'start' | 'skip',
 ): Promise<number> {
   if (!Number.isFinite(bodyWeight) || bodyWeight <= 0) {
     throw new Error('Body weight must be a number above 0 kg.');
   }
-  return writeSession(db, async () => {
-    const result = await db.runAsync(
-      `INSERT INTO workout_session (programId, trainingDayId, dayName, bodyWeight, status)
-        SELECT day.programId, day.id, day.name, ?, ?
-        FROM training_day AS day
-        WHERE day.id = ? AND EXISTS (
-          SELECT 1 FROM training_day_exercise WHERE trainingDayId = day.id
-        )
-        ON CONFLICT DO NOTHING`,
-      [bodyWeight, WorkoutSessionStatus.InProgress, trainingDayId],
-    );
-    if (result.changes > 0) return result.lastInsertRowId;
-    if (!(await getTrainingDay(db, trainingDayId))) throw new Error('Training day not found.');
-    const placement = await db.getFirstAsync('SELECT 1 FROM training_day_exercise WHERE trainingDayId = ?', [
-      trainingDayId,
-    ]);
-    if (!placement) throw new Error('Add an exercise to this day before starting a workout.');
-    throw new Error('Finish or skip the workout in progress before starting another.');
-  });
+  // Only a start needs exercises, so a skip can move the rotation past an empty day.
+  const result = await db.runAsync(
+    `INSERT INTO workout_session (programId, trainingDayId, dayName, bodyWeight, status)
+      SELECT day.programId, day.id, day.name, ?, ?
+      FROM training_day AS day
+      WHERE day.id = ? AND (? = 'skip' OR EXISTS (
+        SELECT 1 FROM training_day_exercise WHERE trainingDayId = day.id
+      ))
+      ON CONFLICT DO NOTHING`,
+    [bodyWeight, WorkoutSessionStatus.InProgress, trainingDayId, intent],
+  );
+  if (result.changes > 0) return result.lastInsertRowId;
+  if (!(await getTrainingDay(db, trainingDayId))) throw new Error('Training day not found.');
+  if (await getSessionInProgress(db)) throw new Error('Finish or skip the workout in progress before starting another.');
+  throw new Error('Add an exercise to this day before starting a workout.');
+}
+
+export function startWorkoutSession(db: SQLiteDatabase, trainingDayId: number, bodyWeight: number): Promise<number> {
+  return writeSession(db, () => insertSession(db, trainingDayId, bodyWeight, 'start'));
+}
+
+/** Records a day as skipped without starting it; the row begins in progress so the single in-progress index refuses it during another workout. */
+export function skipTrainingDay(db: SQLiteDatabase, trainingDayId: number, bodyWeight: number): Promise<void> {
+  return writeSession(db, () => db.withTransactionAsync(async () => {
+    const sessionId = await insertSession(db, trainingDayId, bodyWeight, 'skip');
+    await markSessionEnded(db, sessionId, WorkoutSessionStatus.Skipped);
+  }));
 }
 
 export async function getSessionInProgress(db: SQLiteDatabase): Promise<WorkoutSession | null> {
@@ -107,22 +107,12 @@ async function requireSessionInProgress(db: SQLiteDatabase, sessionId: number): 
 async function requireSessionExercise(db: SQLiteDatabase, sessionId: number, exerciseId: number): Promise<void> {
   const session = await requireSessionInProgress(db, sessionId);
   const exercise = await db.getFirstAsync(
-    'SELECT 1 FROM exercise WHERE id = ? AND programId = ?',
+    `SELECT 1 FROM training_day_exercise AS placement
+      JOIN training_day AS day ON day.id = placement.trainingDayId
+      WHERE placement.exerciseId = ? AND day.programId = ?`,
     [exerciseId, session.programId],
   );
   if (!exercise) throw new Error('Exercise not found in this workout’s program.');
-}
-
-async function requireSetEntry(db: SQLiteDatabase, sessionId: number, setId: number): Promise<SetEntry> {
-  const session = await requireSessionInProgress(db, sessionId);
-  const entry = await db.getFirstAsync<SetEntry>(
-    `SELECT entry.* FROM set_entry AS entry
-      JOIN exercise ON exercise.id = entry.exerciseId
-      WHERE entry.id = ? AND entry.sessionId = ? AND exercise.programId = ?`,
-    [setId, sessionId, session.programId],
-  );
-  if (!entry) throw new Error('Set not found in this workout.');
-  return entry;
 }
 
 function validateSet({ weight, reps }: SetInput): void {
@@ -130,51 +120,23 @@ function validateSet({ weight, reps }: SetInput): void {
   if (!Number.isSafeInteger(reps) || reps < 1) throw new Error('Reps must be a whole number of at least 1.');
 }
 
-export async function addSetEntry(
+/** Replaces the exercise's sets in this workout with `sets`, numbered in that order. */
+export async function saveSets(
   db: SQLiteDatabase,
   sessionId: number,
   exerciseId: number,
-  input: SetInput,
-): Promise<number> {
-  validateSet(input);
-  return writeSession(db, async () => {
-    await requireSessionExercise(db, sessionId, exerciseId);
-    const result = await db.runAsync(
-      `INSERT INTO set_entry (sessionId, exerciseId, setNumber, weight, reps)
-        SELECT ?, ?, COALESCE(MAX(setNumber), 0) + 1, ?, ?
-        FROM set_entry WHERE sessionId = ? AND exerciseId = ?`,
-      [sessionId, exerciseId, input.weight, input.reps, sessionId, exerciseId],
-    );
-    return result.lastInsertRowId;
-  });
-}
-
-export async function updateSetEntry(
-  db: SQLiteDatabase,
-  sessionId: number,
-  setId: number,
-  input: SetInput,
+  sets: SetInput[],
 ): Promise<void> {
-  validateSet(input);
-  await writeSession(db, async () => {
-    await requireSetEntry(db, sessionId, setId);
-    await db.runAsync('UPDATE set_entry SET weight = ?, reps = ? WHERE id = ?', [input.weight, input.reps, setId]);
-  });
-}
-
-export async function removeSetEntry(db: SQLiteDatabase, sessionId: number, setId: number): Promise<void> {
+  sets.forEach(validateSet);
   await writeSession(db, () => db.withTransactionAsync(async () => {
-    const { exerciseId } = await requireSetEntry(db, sessionId, setId);
-    await db.runAsync('DELETE FROM set_entry WHERE id = ?', [setId]);
-    await db.runAsync(
-      `WITH ordered AS MATERIALIZED (
-          SELECT id, ROW_NUMBER() OVER (ORDER BY setNumber, id) AS number
-          FROM set_entry WHERE sessionId = ? AND exerciseId = ?
-        )
-        UPDATE set_entry SET setNumber = ordered.number FROM ordered WHERE set_entry.id = ordered.id
-          AND set_entry.setNumber <> ordered.number`,
-      [sessionId, exerciseId],
-    );
+    await requireSessionExercise(db, sessionId, exerciseId);
+    await db.runAsync('DELETE FROM set_entry WHERE sessionId = ? AND exerciseId = ?', [sessionId, exerciseId]);
+    for (const [index, { weight, reps }] of sets.entries()) {
+      await db.runAsync(
+        'INSERT INTO set_entry (sessionId, exerciseId, setNumber, weight, reps) VALUES (?, ?, ?, ?, ?)',
+        [sessionId, exerciseId, index + 1, weight, reps],
+      );
+    }
   }));
 }
 
@@ -221,11 +183,16 @@ export async function saveSessionNote(
   await updateSessionExercise(db, sessionId, exerciseId, { sessionNote: note.trim() });
 }
 
-async function endWorkoutSession(
-  db: SQLiteDatabase,
-  sessionId: number,
-  status: WorkoutSessionStatus.Completed | WorkoutSessionStatus.Skipped,
-): Promise<void> {
+type EndStatus = WorkoutSessionStatus.Completed | WorkoutSessionStatus.Skipped;
+
+async function markSessionEnded(db: SQLiteDatabase, sessionId: number, status: EndStatus): Promise<void> {
+  await db.runAsync(
+    "UPDATE workout_session SET status = ?, finishedAt = datetime('now') WHERE id = ?",
+    [status, sessionId],
+  );
+}
+
+async function endWorkoutSession(db: SQLiteDatabase, sessionId: number, status: EndStatus): Promise<void> {
   await writeSession(db, () => db.withTransactionAsync(async () => {
     const session = await requireSessionInProgress(db, sessionId);
     if (status === WorkoutSessionStatus.Completed) {
@@ -233,18 +200,14 @@ async function endWorkoutSession(
         `INSERT INTO session_exercise (sessionId, exerciseId, skipped)
           SELECT ?, placement.exerciseId, 1
           FROM training_day_exercise AS placement
-          JOIN exercise ON exercise.id = placement.exerciseId
-          WHERE placement.trainingDayId = ? AND exercise.programId = ? AND NOT EXISTS (
+          WHERE placement.trainingDayId = ? AND NOT EXISTS (
             SELECT 1 FROM set_entry WHERE sessionId = ? AND exerciseId = placement.exerciseId
           )
           ON CONFLICT (sessionId, exerciseId) DO UPDATE SET skipped = 1 WHERE session_exercise.skipped = 0`,
-        [sessionId, session.trainingDayId, session.programId, sessionId],
+        [sessionId, session.trainingDayId, sessionId],
       );
     }
-    await db.runAsync(
-      "UPDATE workout_session SET status = ?, finishedAt = datetime('now') WHERE id = ?",
-      [status, sessionId],
-    );
+    await markSessionEnded(db, sessionId, status);
   }));
 }
 
@@ -273,15 +236,14 @@ export async function getExerciseHistory(db: SQLiteDatabase, exerciseId: number)
     `SELECT session.id AS sessionId, session.startedAt, session.dayName, session.bodyWeight, session.status,
         COALESCE(state.skipped, 0) AS skipped, COALESCE(state.notes, '') AS sessionNote
       FROM workout_session AS session
-      JOIN exercise ON exercise.id = ? AND exercise.programId = session.programId
-      LEFT JOIN session_exercise AS state ON state.sessionId = session.id AND state.exerciseId = exercise.id
+      LEFT JOIN session_exercise AS state ON state.sessionId = session.id AND state.exerciseId = ?
       WHERE session.status IN (?, ?) AND (
         state.sessionId IS NOT NULL OR EXISTS (
-          SELECT 1 FROM set_entry WHERE exerciseId = exercise.id AND sessionId = session.id
+          SELECT 1 FROM set_entry WHERE exerciseId = ? AND sessionId = session.id
         )
       )
       ORDER BY session.startedAt DESC, session.id DESC`,
-    [exerciseId, WorkoutSessionStatus.Completed, WorkoutSessionStatus.Skipped],
+    [exerciseId, WorkoutSessionStatus.Completed, WorkoutSessionStatus.Skipped, exerciseId],
   );
   const entries = new Map<number, ExerciseHistoryEntry>(
     sessions.map((session) => [session.sessionId, { ...session, savedSets: [] }]),
@@ -294,4 +256,16 @@ export async function getExerciseHistory(db: SQLiteDatabase, exerciseId: number)
     for (const entry of savedSets) entries.get(entry.sessionId)?.savedSets.push(entry);
   }
   return [...entries.values()];
+}
+
+export type BodyWeightEntry = Pick<WorkoutSession, 'startedAt' | 'status' | 'bodyWeight'> & { sessionId: number };
+
+/** The day's last three recorded body weights, newest first; skipped days count, as they were weighed too. */
+export async function getRecentBodyWeights(db: SQLiteDatabase, trainingDayId: number): Promise<BodyWeightEntry[]> {
+  return db.getAllAsync<BodyWeightEntry>(
+    `SELECT id AS sessionId, startedAt, status, bodyWeight FROM workout_session
+      WHERE trainingDayId = ? AND bodyWeight IS NOT NULL
+      ORDER BY startedAt DESC, id DESC LIMIT 3`,
+    [trainingDayId],
+  );
 }

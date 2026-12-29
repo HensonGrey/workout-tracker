@@ -1,32 +1,24 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type SQLiteDatabase, useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, Switch, Text, type TextInputInstance, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, Text, type TextInputInstance, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { NameForm } from '@/components/name-form';
 import { TextField } from '@/components/text-field';
-import type { Exercise } from '@/db/entities';
 import {
   addExerciseToDay,
-  type BodyWeightChoice,
-  type ExerciseIdentity,
-  type ExerciseSuggestions,
-  getExerciseBodyWeightSetting,
   getExerciseSuggestions,
-  isSamePrescription,
+  isSameName,
   listDayExercises,
-  listProgramExerciseSettings,
-  normalizeExerciseName,
   updateDayExercise,
+  WORKOUT_EXERCISE_LOCK,
 } from '@/db/exercises';
 import { getTrainingDay } from '@/db/training-days';
+import { getSessionInProgress } from '@/db/workout-sessions';
 import { useFocusedData } from '@/hooks/use-focused-data';
-import { describePrescription, formatPrescription } from '@/prescription';
-import { ThemePalette } from '@/themes';
 
 type Field = 'name' | 'sets' | 'reps' | 'notes';
-type Suggestion = { kind: 'exercise'; exercise: Exercise } | { kind: 'name'; name: string };
 
 // The data layer's messages that concern one field; any other error shows above the button.
 const errorFields: Partial<Record<string, Field>> = {
@@ -36,8 +28,6 @@ const errorFields: Partial<Record<string, Field>> = {
   'Reps are required.': 'reps',
 };
 
-const maxSuggestions = 5;
-
 // Widths at the default text size, scaled with it so the note wraps below before a value or label clips.
 const fieldWidths = { sets: 56, reps: 88, noteMin: 112 };
 
@@ -45,23 +35,9 @@ function isId(value: number) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-function pickSuggestions(suggestions: ExerciseSuggestions, values: ExerciseIdentity, placed: Exercise[]): Suggestion[] {
-  const typedName = normalizeExerciseName(values.name);
-  const programNames = new Set(suggestions.programExercises.map((exercise) => normalizeExerciseName(exercise.name)));
-  for (const exercise of placed) programNames.add(normalizeExerciseName(exercise.name));
-  const exercises = suggestions.programExercises
-    .filter((exercise) => !isSamePrescription(exercise, values))
-    .map((exercise): Suggestion => ({ kind: 'exercise', exercise }));
-  const names = suggestions.libraryNames
-    .filter((name) => normalizeExerciseName(name) !== typedName && !programNames.has(normalizeExerciseName(name)))
-    .map((name): Suggestion => ({ kind: 'name', name }));
-  return [...exercises, ...names].slice(0, maxSuggestions);
-}
-
 /** Adds an exercise to the day in `trainingDayId`, or edits the placement of `exerciseId` on it. */
 export default function EditExerciseScreen() {
   const db = useSQLiteContext();
-  const theme = useContext(ThemePalette);
   const router = useRouter();
   const params = useLocalSearchParams<{ trainingDayId?: string; exerciseId?: string }>();
   const isEdit = params.exerciseId !== undefined;
@@ -71,18 +47,17 @@ export default function EditExerciseScreen() {
     if (!isId(trainingDayId)) return null;
     const day = await getTrainingDay(database, trainingDayId);
     if (!day) return null;
-    const [placed, programExercises] = await Promise.all([
+    const [placed, running] = await Promise.all([
       listDayExercises(database, trainingDayId),
-      listProgramExerciseSettings(database, day.programId),
+      isEdit ? getSessionInProgress(database) : null,
     ]);
     const placement = isEdit ? placed.find((exercise) => exercise.id === exerciseId) ?? null : null;
-    return { day, placement, placed, programExercises };
+    return { day, placement, workoutLocked: running?.trainingDayId === day.id };
   }, [trainingDayId, exerciseId, isEdit]);
   const { data } = useFocusedData(load);
   const [edits, setEdits] = useState<Partial<Record<Field, string>>>({});
-  const [bodyWeightChoice, setBodyWeightChoice] = useState<BodyWeightChoice>();
   const [suggestionsShown, setSuggestionsShown] = useState(false);
-  const [suggestions, setSuggestions] = useState<ExerciseSuggestions | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<{ field?: Field; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -94,38 +69,30 @@ export default function EditExerciseScreen() {
   const textScale = Math.max(fontScale, 1);
 
   const placement = data?.placement;
-  const programId = data?.day.programId;
   const name = edits.name ?? placement?.name ?? '';
   const sets = edits.sets ?? (placement ? String(placement.sets) : '');
   const reps = edits.reps ?? placement?.reps ?? '';
   const notes = edits.notes ?? placement?.notes ?? '';
-  const prescription = { name, sets: Number(sets), reps };
-  const { matchId, locked, includesBodyWeight } = getExerciseBodyWeightSetting(
-    prescription, data?.programExercises ?? [], bodyWeightChoice,
-  );
-  const identityChanged = !!placement && !isSamePrescription(placement, prescription);
-  const shownSuggestions = suggestionsShown && suggestions && data
-    ? pickSuggestions(suggestions, prescription, data.placed)
-    : [];
+  const nameChanged = !!placement && !!name.trim() && !isSameName(placement.name, name);
   const missing = data === null
     ? 'Training day not found.'
     : isEdit && data?.placement === null ? 'Exercise not found on this day.' : null;
 
   useEffect(() => {
-    if (!suggestionsShown || programId === undefined) return;
+    if (!suggestionsShown) return;
     let current = true;
-    getExerciseSuggestions(db, programId, name, trainingDayId).then(
+    getExerciseSuggestions(db, name, trainingDayId).then(
       (result) => {
         if (current) setSuggestions(result);
       },
       () => {
-        if (current) setSuggestions(null);
+        if (current) setSuggestions([]);
       },
     );
     return () => {
       current = false;
     };
-  }, [db, programId, name, suggestionsShown, trainingDayId]);
+  }, [db, name, suggestionsShown, trainingDayId]);
 
   function change(field: Field, text: string) {
     setEdits((current) => ({ ...current, [field]: text }));
@@ -133,17 +100,10 @@ export default function EditExerciseScreen() {
     if (field === 'name') setSuggestionsShown(true);
   }
 
-  function pickSuggestion(suggestion: Suggestion) {
-    if (suggestion.kind === 'exercise') {
-      const { exercise } = suggestion;
-      setEdits((current) => ({ ...current, name: exercise.name, sets: String(exercise.sets), reps: exercise.reps }));
-    } else {
-      const pickedName = suggestion.name;
-      setEdits((current) => ({ ...current, name: pickedName }));
-      setsRef.current?.focus();
-    }
+  function pickSuggestion(suggestion: string) {
+    change('name', suggestion);
     setSuggestionsShown(false);
-    setError(null);
+    setsRef.current?.focus();
   }
 
   function focusField(field: Field) {
@@ -161,7 +121,7 @@ export default function EditExerciseScreen() {
     savingRef.current = true;
     setSaving(true);
     try {
-      const input = { ...prescription, notes, includesBodyWeight };
+      const input = { name, sets: Number(sets), reps, notes };
       if (isEdit) {
         await updateDayExercise(db, trainingDayId, exerciseId, input);
       } else {
@@ -194,22 +154,32 @@ export default function EditExerciseScreen() {
               value={name}
               onChangeText={(text) => change('name', text)}
               error={error?.field === 'name' ? error.message : null}
+              editable={!data.workoutLocked}
               autoFocus={!isEdit}
               autoCorrect={false}
               returnKeyType="next"
               submitBehavior="submit"
               onSubmitEditing={() => setsRef.current?.focus()}
             />
-            {shownSuggestions.length ? (
+            {suggestionsShown && suggestions.length ? (
               <View>
-                {shownSuggestions.map((suggestion) => (
-                  <SuggestionRow
-                    key={suggestion.kind === 'exercise' ? `exercise-${suggestion.exercise.id}` : `name-${suggestion.name}`}
-                    suggestion={suggestion}
+                {suggestions.map((suggestion) => (
+                  <Pressable
+                    key={suggestion}
+                    accessibilityRole="button"
+                    accessibilityHint="Fills in the name"
                     onPress={() => pickSuggestion(suggestion)}
-                  />
+                    className="min-h-12 justify-center border-b border-rule py-3 active:bg-tint">
+                    <Text className="text-body text-text">{suggestion}</Text>
+                  </Pressable>
                 ))}
               </View>
+            ) : null}
+            {data.workoutLocked ? <Text className="text-meta text-muted">{WORKOUT_EXERCISE_LOCK}</Text> : null}
+            {nameChanged ? (
+              <Text accessibilityLiveRegion="polite" className="text-meta text-muted">
+                A different name is a different exercise, with its own history.
+              </Text>
             ) : null}
           </View>
           <View className="gap-2">
@@ -265,42 +235,7 @@ export default function EditExerciseScreen() {
             {error?.field === 'sets' || error?.field === 'reps' ? (
               <Text accessibilityRole="alert" className="text-meta text-danger">{error.message}</Text>
             ) : null}
-            {identityChanged ? (
-              <Text accessibilityLiveRegion="polite" className="text-meta text-muted">
-                This prescription has separate history.
-              </Text>
-            ) : null}
           </View>
-          {locked ? (
-            <View className="gap-2">
-              <Text className="text-body text-text">
-                {includesBodyWeight ? 'Includes body weight' : 'Uses entered weight only'}
-              </Text>
-              <Text className="text-meta text-muted">To log weight differently, use a new exercise name.</Text>
-            </View>
-          ) : (
-            <View className="gap-2">
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityLabel="Include body weight"
-                accessibilityState={{ checked: includesBodyWeight }}
-                onPress={() => setBodyWeightChoice({ includesBodyWeight: !includesBodyWeight, matchId })}
-                className="min-h-12 flex-row items-center gap-4 active:bg-tint">
-                <Text className="flex-1 text-body text-text">Include body weight</Text>
-                <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
-                  <Switch
-                    value={includesBodyWeight}
-                    trackColor={{ false: theme.outline, true: theme.accent }}
-                    thumbColor={includesBodyWeight ? theme.onAccent : theme.surface}
-                    ios_backgroundColor={theme.outline}
-                  />
-                </View>
-              </Pressable>
-              {includesBodyWeight ? (
-                <Text className="text-meta text-muted">Enter only the weight you add during a workout.</Text>
-              ) : null}
-            </View>
-          )}
           {error && !error.field ? (
             <Text accessibilityRole="alert" className="text-meta text-danger">{error.message}</Text>
           ) : null}
@@ -308,23 +243,5 @@ export default function EditExerciseScreen() {
         </>
       ) : null}
     </NameForm>
-  );
-}
-
-function SuggestionRow({ suggestion, onPress }: { suggestion: Suggestion; onPress: () => void }) {
-  const exercise = suggestion.kind === 'exercise' ? suggestion.exercise : null;
-  const name = suggestion.kind === 'exercise' ? suggestion.exercise.name : suggestion.name;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={exercise ? `${name}, ${describePrescription(exercise)}` : name}
-      accessibilityHint={exercise ? 'Fills in the name, sets and reps' : 'Fills in the name'}
-      onPress={onPress}
-      className="min-h-12 justify-center border-b border-rule py-3 active:bg-tint">
-      <Text className="text-body text-text">
-        {name}
-        {exercise ? <Text className="text-muted">{` · ${formatPrescription(exercise)}`}</Text> : null}
-      </Text>
-    </Pressable>
   );
 }

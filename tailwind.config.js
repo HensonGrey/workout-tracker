@@ -23,8 +23,8 @@ module.exports = {
         6: '24px', 8: '32px', 10: '40px', 12: '48px', 14: '56px', 16: '64px',
       },
       fontSize: {
-        display: ['38px', '44px'],
-        heading: ['26px', '32px'],
+        display: ['30px', '38px'],
+        heading: ['26px', '34px'],
         row: ['20px', '26px'],
         body: ['17px', '24px'],
         meta: ['14px', '20px'],

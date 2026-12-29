@@ -13,7 +13,7 @@ type DetailHeadingProps = {
 
 export function DetailHeading({ kind, name, editing, disabled, onEdit, onSave }: DetailHeadingProps) {
   return (
-    <View className="mb-6 mt-2 w-full">
+    <View className="mb-4 mt-2 w-full">
       {editing ? (
         <NameFields
           kind={kind}
@@ -25,15 +25,17 @@ export function DetailHeading({ kind, name, editing, disabled, onEdit, onSave }:
           }}
         />
       ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Rename ${name}`}
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={() => onEdit(true)}
-          className="min-h-12 justify-center rounded-control active:bg-tint">
-          <Text className="text-display font-bold tracking-tight text-text">{name}</Text>
-        </Pressable>
+        <View className="flex-row items-center gap-1">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Rename ${name}`}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={() => onEdit(true)}
+            className="min-h-12 shrink justify-center rounded-control active:bg-tint">
+            <Text className="text-display font-semibold text-text">{name}</Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );

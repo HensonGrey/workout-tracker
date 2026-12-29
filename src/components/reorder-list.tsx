@@ -92,7 +92,7 @@ export function ReorderList<T extends NamedItem>({
                 if (!disabled) onRemove(item);
               },
             } : undefined}>
-            <RowText index={index} name={item.name} detail={getDetail?.(item)} />
+            <RowText name={item.name} detail={getDetail?.(item)} />
           </SortableRow>
         );
       }}
@@ -121,7 +121,7 @@ function SortableRow({ children, label, hint, actions, disabled, draggable, onOp
   }));
   return (
     <Animated.View style={style}>
-      <View className="flex-row items-center border-b border-rule">
+      <View className="flex-row items-center">
         {/* The grid's custom handle covers only the row body, so a press on the trash can't lift the row. */}
         <View className="flex-1">
           <Sortable.Handle>

@@ -6,23 +6,25 @@ import { migrateDatabase } from '../src/db/migrate-database';
 import { createProgram } from '../src/db/programs';
 import { createTrainingDay, deleteTrainingDay, renameTrainingDay, reorderTrainingDays } from '../src/db/training-days';
 import {
-  addSetEntry,
   finishWorkoutSession,
   getExerciseHistory,
+  getRecentBodyWeights,
   getSessionInProgress,
   getSuggestedNextDay,
   getWorkoutSession,
-  removeSetEntry,
   saveSessionNote,
+  saveSets,
   skipSessionExercise,
+  skipTrainingDay,
   skipWorkoutSession,
   startWorkoutSession,
   undoSkipSessionExercise,
-  updateSetEntry,
 } from '../src/db/workout-sessions';
+import { parseKg } from '../src/workout-values';
+import { logSet } from '../test-utils/log-set';
 import { openTestDatabase } from '../test-utils/open-test-database';
 
-const dips = { name: 'Dips', sets: 4, reps: '10', notes: '@90%', includesBodyWeight: false };
+const dips = { name: 'Dips', sets: 4, reps: '10', notes: '@90%' };
 const set = { weight: 20.5, reps: 10 };
 const startedAt = '2026-11-28 10:00:00';
 
@@ -43,6 +45,17 @@ function getExerciseStates(db: SQLiteDatabase, sessionId: number) {
 }
 
 describe('workout sessions', () => {
+  it('lists the last three body weights of one day, newest first, with skipped days', async () => {
+    const { db, programId, dayId } = await setup();
+    const otherDayId = await createTrainingDay(db, programId, 'Day B');
+    for (const bodyWeight of [81, 82, 83]) await finishWorkoutSession(db, await startWorkoutSession(db, dayId, bodyWeight));
+    await skipTrainingDay(db, otherDayId, 90);
+    await skipTrainingDay(db, dayId, 84);
+    expect((await getRecentBodyWeights(db, dayId)).map(({ bodyWeight, status }) => [bodyWeight, status])).toEqual([
+      [84, WorkoutSessionStatus.Skipped], [83, WorkoutSessionStatus.Completed], [82, WorkoutSessionStatus.Completed],
+    ]);
+  });
+
   it('starts and resumes a workout with the recorded day name and body weight', async () => {
     const { db, programId, dayId } = await setup();
     expect(await getSessionInProgress(db)).toBeNull();
@@ -73,6 +86,44 @@ describe('workout sessions', () => {
     expect(await db.getAllAsync('SELECT * FROM workout_session')).toEqual([]);
   });
 
+  it('records a weighed skip without starting the day, advances the rotation and can skip an empty day', async () => {
+    const { db, programId, dayId, exerciseId } = await setup();
+    const emptyDay = await createTrainingDay(db, programId, 'Day B');
+
+    await skipTrainingDay(db, dayId, parseKg('82,5'));
+    expect(await db.getAllAsync('SELECT * FROM workout_session')).toEqual([expect.objectContaining({
+      programId, trainingDayId: dayId, dayName: 'Day A', bodyWeight: 82.5, status: WorkoutSessionStatus.Skipped,
+      startedAt: expect.any(String), finishedAt: expect.any(String),
+    })]);
+    expect(await getSessionInProgress(db)).toBeNull();
+    expect(await getExerciseHistory(db, exerciseId)).toEqual([]);
+    expect(await getSuggestedNextDay(db, programId)).toMatchObject({ id: emptyDay });
+    await skipTrainingDay(db, emptyDay, parseKg('82.5'));
+    expect(await getSuggestedNextDay(db, programId)).toMatchObject({ id: dayId });
+  });
+
+  it('rejects an invalid weigh-in, missing day or competing workout without recording a skip', async () => {
+    const { db, dayId } = await setup();
+    for (const weight of ['', '0', '82kg', '8,2.5', '-1']) {
+      await expect(skipTrainingDay(db, dayId, parseKg(weight))).rejects.toThrow('Body weight');
+    }
+    await expect(skipTrainingDay(db, 999, 82)).rejects.toThrow('Training day not found');
+    const [id] = await Promise.all([
+      startWorkoutSession(db, dayId, 81),
+      expect(skipTrainingDay(db, dayId, 82)).rejects.toThrow('workout in progress'),
+    ]);
+    expect(await db.getAllAsync('SELECT id, bodyWeight FROM workout_session')).toEqual([{ id, bodyWeight: 81 }]);
+  });
+
+  it('rolls back the new session if recording the skip fails', async () => {
+    const { db, programId, dayId } = await setup();
+    await db.execAsync(`CREATE TRIGGER reject_skip BEFORE UPDATE OF status ON workout_session
+      BEGIN SELECT RAISE(ABORT, 'Could not skip'); END;`);
+    await expect(skipTrainingDay(db, dayId, 82)).rejects.toThrow('Could not skip');
+    expect(await db.getAllAsync('SELECT * FROM workout_session')).toEqual([]);
+    expect(await getSuggestedNextDay(db, programId)).toMatchObject({ id: dayId });
+  });
+
   it('admits only one concurrent start across programs and can start again after ending it', async () => {
     const { db, dayId } = await setup();
     const otherProgram = await createProgram(db, 'Travel');
@@ -97,12 +148,12 @@ describe('workout sessions', () => {
     const { db, dayId, exerciseId } = await setup();
     const squat = await addExerciseToDay(db, dayId, { ...dips, name: 'Squat', notes: 'Pause at the bottom' });
     const previous = await startWorkoutSession(db, dayId, 81);
-    await addSetEntry(db, previous, exerciseId, { weight: 10, reps: 3 });
+    await logSet(db, previous, exerciseId, { weight: 10, reps: 3 });
     await finishWorkoutSession(db, previous);
     const sessionId = await startWorkoutSession(db, dayId, 82);
     await reorderDayExercises(db, dayId, [squat, exerciseId]);
-    await addSetEntry(db, sessionId, exerciseId, set);
-    await addSetEntry(db, sessionId, exerciseId, { weight: 22, reps: 8 });
+    await logSet(db, sessionId, exerciseId, set);
+    await logSet(db, sessionId, exerciseId, { weight: 22, reps: 8 });
     await saveSessionNote(db, sessionId, exerciseId, 'Felt good');
     await skipSessionExercise(db, sessionId, exerciseId);
 
@@ -124,46 +175,34 @@ describe('workout sessions', () => {
     expect(await getWorkoutSession(db, 999)).toBeNull();
   });
 
-  it('appends, edits and removes saved sets, renumbering only that exercise in the current session', async () => {
+  it('replaces the sets of only that exercise in the current session, numbered in order', async () => {
     const { db, dayId, exerciseId } = await setup();
     const otherExercise = await addExerciseToDay(db, dayId, { ...dips, name: 'Squat' });
+    const previous = await startWorkoutSession(db, dayId, 81);
+    await saveSets(db, previous, exerciseId, [set]);
+    await finishWorkoutSession(db, previous);
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    const first = await addSetEntry(db, sessionId, exerciseId, { weight: 0, reps: 1 });
-    const second = await addSetEntry(db, sessionId, exerciseId, set);
-    const third = await addSetEntry(db, sessionId, exerciseId, set);
-    const other = await addSetEntry(db, sessionId, otherExercise, set);
-    await updateSetEntry(db, sessionId, third, { weight: 30.25, reps: 8 });
-    await removeSetEntry(db, sessionId, second);
-    const fourth = await addSetEntry(db, sessionId, exerciseId, set);
+    await saveSets(db, sessionId, otherExercise, [set]);
+    // Typing "12" reps saves 1 first; the queued writes must end on the last one.
+    await Promise.all([
+      saveSets(db, sessionId, exerciseId, [{ weight: 0, reps: 1 }, set, set]),
+      saveSets(db, sessionId, exerciseId, [{ weight: 0, reps: 12 }, { weight: 30.25, reps: 8 }]),
+    ]);
 
     const details = await getWorkoutSession(db, sessionId);
-    expect(details?.exercises.map(({ savedSets }) =>
-      savedSets.map(({ id, setNumber, weight, reps }) => [id, setNumber, weight, reps]),
-    )).toEqual([
-      [[first, 1, 0, 1], [third, 2, 30.25, 8], [fourth, 3, 20.5, 10]],
-      [[other, 1, 20.5, 10]],
+    expect(details?.exercises.map(({ savedSets }) => savedSets.map(({ setNumber, weight, reps }) => [setNumber, weight, reps]))).toEqual([
+      [[1, 0, 12], [2, 30.25, 8]],
+      [[1, 20.5, 10]],
     ]);
+    expect((await getExerciseHistory(db, exerciseId))[0].savedSets).toEqual([expect.objectContaining({ sessionId: previous, ...set })]);
+    await saveSets(db, sessionId, exerciseId, []);
+    expect((await getWorkoutSession(db, sessionId))?.exercises[0].savedSets).toEqual([]);
   });
 
-  it('compacts gaps in saved set numbers when removing a set from an older session in progress', async () => {
+  it('rejects invalid set values without changing saved work', async () => {
     const { db, dayId, exerciseId } = await setup();
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    const first = await addSetEntry(db, sessionId, exerciseId, set);
-    const removed = await addSetEntry(db, sessionId, exerciseId, set);
-    const last = await addSetEntry(db, sessionId, exerciseId, set);
-    await db.runAsync('UPDATE set_entry SET setNumber = setNumber * 2 WHERE sessionId = ?', [sessionId]);
-
-    await removeSetEntry(db, sessionId, removed);
-
-    expect(await db.getAllAsync('SELECT id, setNumber FROM set_entry ORDER BY setNumber')).toEqual([
-      { id: first, setNumber: 1 }, { id: last, setNumber: 2 },
-    ]);
-  });
-
-  it('rejects invalid set values on add and edit without changing saved work', async () => {
-    const { db, dayId, exerciseId } = await setup();
-    const sessionId = await startWorkoutSession(db, dayId, 82);
-    const setId = await addSetEntry(db, sessionId, exerciseId, set);
+    const setId = await logSet(db, sessionId, exerciseId, set);
     const invalid = [
       { weight: -0.1, reps: 1 }, { weight: NaN, reps: 1 }, { weight: Infinity, reps: 1 },
       { weight: 0, reps: 0 }, { weight: 0, reps: -1 }, { weight: 0, reps: 1.5 },
@@ -171,8 +210,7 @@ describe('workout sessions', () => {
     ];
     for (const input of invalid) {
       const message = input.weight === 0 ? 'Reps must be a whole number' : 'Weight must be a number';
-      await expect(addSetEntry(db, sessionId, exerciseId, input)).rejects.toThrow(message);
-      await expect(updateSetEntry(db, sessionId, setId, input)).rejects.toThrow(message);
+      await expect(saveSets(db, sessionId, exerciseId, [set, input])).rejects.toThrow(message);
     }
     expect(await db.getAllAsync('SELECT id, weight, reps FROM set_entry')).toEqual([{ id: setId, ...set }]);
   });
@@ -182,13 +220,13 @@ describe('workout sessions', () => {
     const nextDay = await createTrainingDay(db, programId, 'Day B');
     const otherExercise = await addExerciseToDay(db, nextDay, { ...dips, name: 'Squat' });
     const foreignDay = await createTrainingDay(db, await createProgram(db, 'Travel'), 'Travel day');
-    const foreignExercise = await addExerciseToDay(db, foreignDay, dips);
+    const foreignExercise = await addExerciseToDay(db, foreignDay, { ...dips, name: 'Lunge' });
     const sessionId = await startWorkoutSession(db, dayId, 82);
 
-    const setId = await addSetEntry(db, sessionId, otherExercise, set);
+    const setId = await logSet(db, sessionId, otherExercise, set);
     await saveSessionNote(db, sessionId, otherExercise, 'Extra work');
     for (const id of [foreignExercise, 999]) {
-      await expect(addSetEntry(db, sessionId, id, set)).rejects.toThrow('Exercise not found');
+      await expect(saveSets(db, sessionId, id, [set])).rejects.toThrow('Exercise not found');
       await expect(skipSessionExercise(db, sessionId, id)).rejects.toThrow('Exercise not found');
       await expect(undoSkipSessionExercise(db, sessionId, id)).rejects.toThrow('Exercise not found');
       await expect(saveSessionNote(db, sessionId, id, 'Unrelated')).rejects.toThrow('Exercise not found');
@@ -197,40 +235,18 @@ describe('workout sessions', () => {
     expect(await getExerciseStates(db, sessionId)).toEqual([
       { sessionId, exerciseId: otherExercise, skipped: 0, notes: 'Extra work' },
     ]);
-    const imported = await db.runAsync(
-      'INSERT INTO set_entry (sessionId, exerciseId, setNumber, weight, reps) VALUES (?, ?, 1, ?, ?)',
-      [sessionId, foreignExercise, set.weight, set.reps],
-    );
-    await expect(updateSetEntry(db, sessionId, imported.lastInsertRowId, set)).rejects.toThrow('Set not found');
-    await expect(removeSetEntry(db, sessionId, imported.lastInsertRowId)).rejects.toThrow('Set not found');
-  });
-
-  it('rejects set IDs from another workout or that do not exist', async () => {
-    const { db, dayId, exerciseId } = await setup();
-    const previous = await startWorkoutSession(db, dayId, 81);
-    const oldSet = await addSetEntry(db, previous, exerciseId, set);
-    await finishWorkoutSession(db, previous);
-    const sessionId = await startWorkoutSession(db, dayId, 82);
-
-    for (const id of [oldSet, 999]) {
-      await expect(updateSetEntry(db, sessionId, id, set)).rejects.toThrow('Set not found in this workout.');
-      await expect(removeSetEntry(db, sessionId, id)).rejects.toThrow('Set not found in this workout.');
-    }
-    expect(await db.getAllAsync('SELECT id, sessionId FROM set_entry')).toEqual([{ id: oldSet, sessionId: previous }]);
   });
 
   it('rejects all writes to ended or missing sessions', async () => {
     const { db, dayId, exerciseId } = await setup();
     const completed = await startWorkoutSession(db, dayId, 82);
-    const setId = await addSetEntry(db, completed, exerciseId, set);
+    await saveSets(db, completed, exerciseId, [set]);
     await finishWorkoutSession(db, completed);
     const skipped = await startWorkoutSession(db, dayId, 82);
     await skipWorkoutSession(db, skipped);
 
     for (const sessionId of [completed, skipped, 999]) {
-      await expect(addSetEntry(db, sessionId, exerciseId, set)).rejects.toThrow('no longer in progress');
-      await expect(updateSetEntry(db, sessionId, setId, set)).rejects.toThrow('no longer in progress');
-      await expect(removeSetEntry(db, sessionId, setId)).rejects.toThrow('no longer in progress');
+      await expect(saveSets(db, sessionId, exerciseId, [set])).rejects.toThrow('no longer in progress');
       await expect(skipSessionExercise(db, sessionId, exerciseId)).rejects.toThrow('no longer in progress');
       await expect(undoSkipSessionExercise(db, sessionId, exerciseId)).rejects.toThrow('no longer in progress');
       await expect(saveSessionNote(db, sessionId, exerciseId, 'Late note')).rejects.toThrow('no longer in progress');
@@ -243,7 +259,7 @@ describe('workout sessions', () => {
   it('preserves sets and notes through skip and undo, storing state only while skipped or noted', async () => {
     const { db, dayId, exerciseId } = await setup();
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    const setId = await addSetEntry(db, sessionId, exerciseId, set);
+    const setId = await logSet(db, sessionId, exerciseId, set);
     await undoSkipSessionExercise(db, sessionId, exerciseId);
     await saveSessionNote(db, sessionId, exerciseId, '   ');
     expect(await getExerciseStates(db, sessionId)).toEqual([]);
@@ -274,7 +290,7 @@ describe('workout sessions', () => {
     const { db, dayId, exerciseId } = await setup();
     const untouched = await addExerciseToDay(db, dayId, { ...dips, name: 'Squat' });
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    const setId = await addSetEntry(db, sessionId, exerciseId, set);
+    const setId = await logSet(db, sessionId, exerciseId, set);
     await skipSessionExercise(db, sessionId, exerciseId);
     await saveSessionNote(db, sessionId, exerciseId, 'Stopped early');
 
@@ -299,8 +315,8 @@ describe('workout sessions', () => {
     const otherDay = await createTrainingDay(db, programId, 'Day B');
     const otherExercise = await addExerciseToDay(db, otherDay, { ...dips, name: 'Deadlift' });
     const sessionId = await startWorkoutSession(db, dayId, 82);
-    const performedSet = await addSetEntry(db, sessionId, exerciseId, set);
-    const skippedSet = await addSetEntry(db, sessionId, skipped, set);
+    const performedSet = await logSet(db, sessionId, exerciseId, set);
+    const skippedSet = await logSet(db, sessionId, skipped, set);
     await skipSessionExercise(db, sessionId, skipped);
     await saveSessionNote(db, sessionId, noted, 'Shoulder sore');
 
@@ -377,8 +393,7 @@ describe('workout sessions', () => {
     const second = await createTrainingDay(db, programId, 'Day B');
     expect(await addExerciseToDay(db, second, { ...dips, notes: 'Different program note' })).toBe(exerciseId);
     const first = await startWorkoutSession(db, dayId, 81);
-    const firstSet = await addSetEntry(db, first, exerciseId, set);
-    await addSetEntry(db, first, exerciseId, { weight: 19, reps: 7 });
+    await saveSets(db, first, exerciseId, [set, { weight: 19, reps: 7 }]);
     await finishWorkoutSession(db, first);
     const secondSession = await startWorkoutSession(db, second, 82.5);
     await saveSessionNote(db, secondSession, exerciseId, 'Short workout');
@@ -386,7 +401,7 @@ describe('workout sessions', () => {
     const older = await startWorkoutSession(db, second, 80);
     await finishWorkoutSession(db, older);
     const active = await startWorkoutSession(db, dayId, 83);
-    await addSetEntry(db, active, exerciseId, set);
+    await logSet(db, active, exerciseId, set);
     await db.runAsync('UPDATE workout_session SET startedAt = ? WHERE id IN (?, ?)', [startedAt, first, secondSession]);
     await db.runAsync('UPDATE workout_session SET startedAt = ?, bodyWeight = NULL WHERE id = ?', [
       '2026-11-27 10:00:00', older,
@@ -402,7 +417,7 @@ describe('workout sessions', () => {
         sessionId: first, startedAt, dayName: 'Day A', bodyWeight: 81,
         status: WorkoutSessionStatus.Completed, skipped: 0, sessionNote: '',
         savedSets: [
-          expect.objectContaining({ id: firstSet, setNumber: 1, ...set }),
+          expect.objectContaining({ setNumber: 1, ...set }),
           expect.objectContaining({ setNumber: 2, weight: 19, reps: 7 }),
         ],
       },
@@ -413,18 +428,17 @@ describe('workout sessions', () => {
     ]);
   });
 
-  it('keeps history separate for each sets or reps variant and each program', async () => {
+  it('shares history across sets, reps and programs, and keeps it separate for another name', async () => {
     const { db, dayId, exerciseId } = await setup();
-    const differentSets = await addExerciseToDay(db, dayId, { ...dips, sets: 3 });
-    const differentReps = await addExerciseToDay(db, dayId, { ...dips, reps: '12' });
+    const ringDips = await addExerciseToDay(db, dayId, { ...dips, name: 'Ring Dips' });
     const otherDay = await createTrainingDay(db, await createProgram(db, 'Travel'), 'Travel day');
-    const otherExercise = await addExerciseToDay(db, otherDay, dips);
-    const sessionId = await startWorkoutSession(db, dayId, 82);
-    await addSetEntry(db, sessionId, exerciseId, set);
-    await skipWorkoutSession(db, sessionId);
-    expect(await getExerciseHistory(db, exerciseId)).toHaveLength(1);
-    for (const id of [differentSets, differentReps, otherExercise, 999]) {
-      expect(await getExerciseHistory(db, id)).toEqual([]);
+    expect(await addExerciseToDay(db, otherDay, { ...dips, sets: 3, reps: '12' })).toBe(exerciseId);
+    for (const day of [dayId, otherDay]) {
+      const sessionId = await startWorkoutSession(db, day, 82);
+      await logSet(db, sessionId, exerciseId, set);
+      await skipWorkoutSession(db, sessionId);
     }
+    expect((await getExerciseHistory(db, exerciseId)).map((entry) => entry.dayName)).toEqual(['Travel day', 'Day A']);
+    for (const id of [ringDips, 999]) expect(await getExerciseHistory(db, id)).toEqual([]);
   });
 });

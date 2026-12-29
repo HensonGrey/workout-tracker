@@ -2,11 +2,17 @@ import '@/global.css';
 
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
-import { useColorScheme, View } from 'react-native';
+import { Appearance, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { CalculatorButton } from '@/components/calculator';
+import { DialogHost } from '@/components/dialog';
 import { migrateDatabase } from '@/db/migrate-database';
+import { getThemeChoice } from '@/theme-choice';
 import { darkTheme, lightTheme, ThemePalette, toThemeVariables } from '@/themes';
+
+// Runs before the first render, so the app never opens in the wrong theme.
+Appearance.setColorScheme(getThemeChoice());
 
 export default function RootLayout() {
   const isDark = useColorScheme() === 'dark';
@@ -33,10 +39,12 @@ export default function RootLayout() {
               <Stack screenOptions={{
                 headerTransparent: false,
                 headerStyle: { backgroundColor: theme.background },
-                headerTintColor: theme.text,
+                headerTintColor: theme.muted,
                 headerShadowVisible: false,
                 headerBackButtonDisplayMode: 'minimal',
                 headerTitle: '',
+                headerTitleAlign: 'center',
+                headerRight: () => <CalculatorButton />,
                 contentStyle: { backgroundColor: theme.background },
                 statusBarStyle: isDark ? 'light' : 'dark',
               }}>
@@ -44,8 +52,11 @@ export default function RootLayout() {
                 <Stack.Screen name="edit-program" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="edit-day" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="edit-exercise" options={{ presentation: 'modal' }} />
+                {/* One screen per workout, so a double-tapped Resume can't stack a stale copy that saves sets twice. */}
+                <Stack.Screen name="session/[sessionId]" options={{ title: 'Workout' }} getId={({ params }) => params?.sessionId} />
               </Stack>
             </SQLiteProvider>
+            <DialogHost />
           </View>
         </ThemeProvider>
       </ThemePalette.Provider>

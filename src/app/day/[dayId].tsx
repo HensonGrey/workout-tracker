@@ -5,14 +5,18 @@ import { Text, View } from 'react-native';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CalculatorButton } from '@/components/calculator';
+import { DayActions, DayFooter } from '@/components/day-footer';
 import { confirmDelete } from '@/components/delete-action';
 import { DetailHeading } from '@/components/detail-heading';
+import { showDialog } from '@/components/dialog';
 import { EmptyState } from '@/components/empty-state';
 import { AddButton } from '@/components/log-list';
 import { FormKeyboardView } from '@/components/name-form';
 import { ReorderList } from '@/components/reorder-list';
-import { listDayExercises, removeExerciseFromDay, reorderDayExercises } from '@/db/exercises';
+import { listDayExercises, removeExerciseFromDay, reorderDayExercises, WORKOUT_EXERCISE_LOCK } from '@/db/exercises';
 import { getTrainingDay, renameTrainingDay } from '@/db/training-days';
+import { getSessionInProgress } from '@/db/workout-sessions';
 import { useDetailUpdate } from '@/hooks/use-detail-update';
 import { useFocusedData } from '@/hooks/use-focused-data';
 import { describePrescription, formatPrescription } from '@/prescription';
@@ -25,7 +29,9 @@ export default function DayEditorScreen() {
   const load = useCallback(async (database: SQLiteDatabase) => {
     if (!Number.isSafeInteger(dayId) || dayId < 1) return null;
     const day = await getTrainingDay(database, dayId);
-    return day ? { day, exercises: await listDayExercises(database, dayId) } : null;
+    if (!day) return null;
+    const [exercises, running] = await Promise.all([listDayExercises(database, dayId), getSessionInProgress(database)]);
+    return { day, exercises, running };
   }, [dayId]);
   const { data, reload } = useFocusedData(load);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
@@ -46,7 +52,18 @@ export default function DayEditorScreen() {
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} className="flex-1 bg-background">
-      <Stack.Screen options={{ title: 'Day' }} />
+      <Stack.Screen options={{
+        title: 'Day',
+        headerRight: () => (
+          <View className="flex-row">
+            <CalculatorButton />
+            {data ? <DayActions dayId={dayId} name={data.day.name} running={data.running} disabled={disabled} update={update}
+              afterDelete={() => router.dismissTo({
+                pathname: '/program/[programId]', params: { programId: String(data.day.programId) },
+              })} /> : null}
+          </View>
+        ),
+      }} />
       <FormKeyboardView>
         <Animated.ScrollView ref={scrollRef} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
           <View className="w-full max-w-[640px] self-center px-5 pb-6">
@@ -63,12 +80,7 @@ export default function DayEditorScreen() {
                     await reload();
                   }}
                 />
-                {exercises.length ? (
-                  <View className="w-full gap-1 border-b border-rule pb-3">
-                    <Text accessibilityRole="header" className="text-row font-semibold text-text">Exercises</Text>
-                    {exercises.length > 1 ? <Text className="text-meta text-muted">Hold and drag to reorder.</Text> : null}
-                  </View>
-                ) : null}
+                {exercises.length > 1 ? <Text className="pb-2 text-meta text-muted">Hold and drag to reorder.</Text> : null}
               </View>
             ) : null}
             {data === null ? (
@@ -90,12 +102,14 @@ export default function DayEditorScreen() {
                 onOpen={(exercise) => openExerciseForm(exercise.id)}
                 onReorder={(ids) => update('Could not reorder the exercises', () => reorderDayExercises(db, dayId, ids))}
                 getRemoveLabel={(exercise) => `Remove ${exercise.name} from ${day.name}`}
-                onRemove={(exercise) => confirmDelete({
-                  title: `Remove ${exercise.name}?`,
-                  consequence: `This removes it from ${day.name}. Its past workouts stay in history.`,
-                  action: 'Remove exercise',
-                  onConfirm: () => update('Could not remove the exercise', () => removeExerciseFromDay(db, dayId, exercise.id)),
-                })}
+                onRemove={(exercise) => data?.running?.trainingDayId === dayId
+                  ? showDialog({ title: `Can’t remove ${exercise.name} now`, message: WORKOUT_EXERCISE_LOCK })
+                  : confirmDelete({
+                    title: `Remove ${exercise.name}?`,
+                    consequence: `This removes it from ${day.name}. Its past workouts stay in history.`,
+                    action: 'Remove exercise',
+                    onConfirm: () => update('Could not remove the exercise', () => removeExerciseFromDay(db, dayId, exercise.id)),
+                  })}
               />
             ) : null}
             {data ? (
@@ -109,6 +123,10 @@ export default function DayEditorScreen() {
           </View>
         </Animated.ScrollView>
       </FormKeyboardView>
+      {data && !renaming ? (
+        <DayFooter dayId={dayId} name={data.day.name} hasExercises={exercises.length > 0} running={data.running}
+          disabled={busy} />
+      ) : null}
     </SafeAreaView>
   );
 }

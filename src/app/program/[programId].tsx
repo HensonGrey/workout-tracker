@@ -66,12 +66,7 @@ export default function ProgramDetailScreen() {
                     await reload();
                   }}
                 />
-                {days.length ? (
-                  <View className="w-full gap-1 border-b border-rule pb-3">
-                    <Text accessibilityRole="header" className="text-row font-semibold text-text">Training days</Text>
-                    {days.length > 1 ? <Text className="text-meta text-muted">Hold and drag to reorder.</Text> : null}
-                  </View>
-                ) : null}
+                {days.length > 1 ? <Text className="pb-2 text-meta text-muted">Hold and drag to reorder.</Text> : null}
               </View>
             ) : null}
             {data === null ? (
